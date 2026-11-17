@@ -50,6 +50,10 @@ test('documents install, login, examples, and exit codes', () => {
 test('CI runs lint, typecheck, and tests with npm ci --ignore-scripts', () => {
   const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
   assert.match(workflow, /pull_request:/);
+  assert.match(workflow, /permissions:\s*\n\s*contents:\s*read/);
+  assert.match(workflow, /actions\/checkout@[0-9a-f]{40}/);
+  assert.match(workflow, /actions\/setup-node@[0-9a-f]{40}/);
+  assert.doesNotMatch(workflow, /actions\/(?:checkout|setup-node)@v/);
   assert.match(workflow, /npm ci --ignore-scripts/);
   assert.match(workflow, /npm run lint/);
   assert.match(workflow, /npm run typecheck/);

@@ -40,7 +40,6 @@ function cmd(
 }
 
 export const COMMANDS: CommandSpec[] = [
-  cmd('stopProxyServer'),
   cmd('isWsMqttConnected', [], { sync: true }),
   cmd('isPushConnected', [], { sync: true }),
   cmd('checkAuthentication', [], { authentication: true }),

@@ -40,4 +40,39 @@ test('enumerates alexa-remote2 public methods and fails if a method has no comma
     const previous = lines.slice(Math.max(0, index - 3), index).join('\n');
     assert.match(previous, /\/\//, `${name} needs a comment explaining why it is excluded`);
   }
+
+  for (const command of COMMANDS) {
+    const method = (AlexaRemote.prototype as unknown as Record<string, unknown>)[command.name];
+    assert.equal(typeof method, 'function', command.name);
+    assert.deepEqual(
+      command.params.map((item) => item.name),
+      signatureParams(method),
+      `${command.name} parameters differ from the library signature`,
+    );
+  }
 });
+
+function signatureParams(fn: unknown): string[] {
+  const source = Function.prototype.toString.call(fn);
+  const open = source.indexOf('(');
+  let depth = 0;
+  let end = -1;
+  for (let index = open; index < source.length; index += 1) {
+    const character = source[index];
+    if (character === '(') depth += 1;
+    else if (character === ')') {
+      depth -= 1;
+      if (depth === 0) {
+        end = index;
+        break;
+      }
+    }
+  }
+  const inside = source.slice(open + 1, end);
+  return inside
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+    .map((part) => part.replace(/=[\s\S]*$/, '').trim())
+    .filter((name) => name !== 'callback');
+}

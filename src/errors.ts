@@ -28,8 +28,10 @@ export function isAuthError(err: unknown): boolean {
   const record = err as { code?: unknown; message?: unknown; statusCode?: unknown };
   if (record.code === 'AUTH_EXPIRED' || record.statusCode === 401) return true;
   const message = typeof record.message === 'string' ? record.message : '';
-  return /401|unauthorized|authentication expired|authentication invalid|cookie invalid|no csrf found|auth expired/i.test(
-    message,
+  return (
+    message.includes('401 Unauthorized') ||
+    message.includes('Cookie invalid') ||
+    message.includes('no csrf found')
   );
 }
 

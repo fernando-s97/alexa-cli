@@ -1,6 +1,6 @@
 import { createRequire } from 'module';
 import os from 'os';
-import { AuthExpiredError, CliError } from './errors';
+import { AuthExpiredError, CliError, isAuthError } from './errors';
 import type { AlexaSession } from './types';
 
 const load = createRequire(__filename);
@@ -89,16 +89,48 @@ export async function openSession(
   alexa._options.alexaServiceHost = alexa.baseUrl;
   alexa._options.cookie = alexa.cookie;
   alexa._options.csrf = alexa.csrf;
+  alexa._options.notifications = false;
+  // A fresh check time keeps httpsGet from re-entering init(), which would refresh the token.
   alexa.lastAuthCheck = Date.now();
+
+  const getEndpoints = alexa.getEndpoints;
+  const prepare = alexa.prepare;
+  if (typeof getEndpoints !== 'function' || typeof prepare !== 'function') {
+    throw new CliError('alexa-remote2 session is missing getEndpoints or prepare');
+  }
 
   await new Promise<void>((resolve, reject) => {
     let settled = false;
-    alexa.initDeviceState((err) => {
+    const finish = (err?: unknown): void => {
       if (settled) return;
       settled = true;
       if (err) reject(err);
       else resolve();
-    });
+    };
+
+    try {
+      getEndpoints.call(alexa, (err: unknown, endpoints: unknown) => {
+        if (isAuthError(err)) {
+          finish(new AuthExpiredError());
+          return;
+        }
+        const websiteApiUrl =
+          !err && endpoints && typeof endpoints === 'object' && 'websiteApiUrl' in endpoints
+            ? endpoints.websiteApiUrl
+            : undefined;
+        if (typeof websiteApiUrl === 'string' && websiteApiUrl.length > 0) {
+          alexa.endpoints = endpoints;
+          alexa.baseUrl = websiteApiUrl.replace(/^https?:\/\//, '');
+        }
+        try {
+          prepare.call(alexa, () => finish());
+        } catch (prepareError) {
+          finish(prepareError);
+        }
+      });
+    } catch (endpointsError) {
+      finish(endpointsError);
+    }
   });
 
   return alexa;

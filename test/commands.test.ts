@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { COMMANDS, type ParamType } from '../src/commands';
-import { EXIT_AUTH, EXIT_ERROR, EXIT_OK } from '../src/errors';
+import { EXIT_AUTH, EXIT_ERROR, EXIT_OK, isAuthError } from '../src/errors';
 import { run } from '../src/run';
 import {
   COOKIE_SENTINEL,
@@ -190,7 +190,10 @@ test('exits 1 on other errors', async () => {
 
 test('defaults to amazon.com.br and pt-BR', async () => {
   const harness = createHarness();
-  assert.equal(await run(['getEndpoints'], harness.deps), EXIT_OK);
+  harness.fake.handlers.set('getEndpoints', (_args, callback) => {
+    callback?.(null, { websiteApiUrl: 'https://alexa.amazon.com.br' });
+  });
+  assert.equal(await run(['getCards'], harness.deps), EXIT_OK);
   assert.equal(harness.fake.session._options.amazonPage, 'amazon.com.br');
   assert.equal(harness.fake.session._options.acceptLanguage, 'pt-BR');
   assert.equal(harness.fake.session.baseUrl, 'alexa.amazon.com.br');
@@ -224,6 +227,13 @@ test('flags and env override amazon page and language', async () => {
   );
   assert.equal(fromFlag.fake.session._options.amazonPage, 'amazon.com');
   assert.equal(fromFlag.fake.session._options.acceptLanguage, 'en-US');
+
+  const fromRegistration = createHarness({
+    env: registrationEnv({ amazonPage: 'amazon.com.mx' }),
+  });
+  assert.equal(await run(['getUsersMe'], fromRegistration.deps), EXIT_OK);
+  assert.equal(fromRegistration.fake.session._options.amazonPage, 'amazon.com.mx');
+  assert.equal(fromRegistration.fake.session.baseUrl, 'alexa.amazon.com.mx');
 });
 
 test('does not refresh or rotate credentials', async () => {
@@ -239,6 +249,26 @@ test('does not refresh or rotate credentials', async () => {
   );
   assert.equal(harness.fake.session._options.logger, undefined);
   assert.equal(harness.fake.session._options.cookieRefreshInterval, 0);
+});
+
+test('does not treat incidental 401 text as an auth failure', () => {
+  assert.equal(isAuthError(new Error('port 4010 closed')), false);
+  assert.equal(isAuthError(new Error('401 Unauthorized')), true);
+  assert.equal(isAuthError(Object.assign(new Error('nope'), { statusCode: 401 })), true);
+  assert.equal(isAuthError(new Error('Cookie invalid, Renew unsuccessful')), true);
+  assert.equal(isAuthError(new Error('no csrf found')), true);
+});
+
+test('getEndpoints 401 exits 2 before other commands run', async () => {
+  const harness = createHarness();
+  harness.fake.handlers.set('getEndpoints', (_args, callback) => {
+    callback?.(new Error('401 Unauthorized'));
+  });
+  assert.equal(await run(['getDevices'], harness.deps), EXIT_AUTH);
+  assert.equal(
+    harness.fake.calls.some((call) => call.name === 'prepare' || call.name === 'getDevices'),
+    false,
+  );
 });
 
 test('help and usage do not require a credential or call Amazon', async () => {

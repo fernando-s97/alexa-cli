@@ -1,4 +1,5 @@
 import { CliError } from './errors';
+import type { RegistrationRecord } from './session';
 
 export const DEFAULT_AMAZON_PAGE = 'amazon.com.br';
 export const DEFAULT_ACCEPT_LANGUAGE = 'pt-BR';
@@ -9,8 +10,16 @@ export interface EndpointConfig {
   acceptLanguage: string;
 }
 
-export function resolveEndpoint(flags: ReadonlyMap<string, string>, env: NodeJS.ProcessEnv): EndpointConfig {
-  const amazonPage = flags.get('amazon-page') ?? env.ALEXA_AMAZON_PAGE ?? DEFAULT_AMAZON_PAGE;
+export function resolveEndpoint(
+  flags: ReadonlyMap<string, string>,
+  env: NodeJS.ProcessEnv,
+  registration?: RegistrationRecord,
+): EndpointConfig {
+  const fromRegistration =
+    typeof registration?.amazonPage === 'string' && registration.amazonPage.trim()
+      ? registration.amazonPage.trim()
+      : undefined;
+  const amazonPage = flags.get('amazon-page') ?? env.ALEXA_AMAZON_PAGE ?? fromRegistration ?? DEFAULT_AMAZON_PAGE;
   const acceptLanguage = flags.get('accept-language') ?? env.ALEXA_ACCEPT_LANGUAGE ?? DEFAULT_ACCEPT_LANGUAGE;
   if (!amazonPage.trim() || !acceptLanguage.trim()) {
     throw new CliError('Amazon page and accept language must be non-empty');

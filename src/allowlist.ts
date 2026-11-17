@@ -21,6 +21,8 @@ export const METHOD_ALLOWLIST: Record<string, string> = {
   initDeviceState: 'internal device loader invoked during startup',
   // Internal. prepare calls this; getBluetooth is the command.
   initBluetoothState: 'internal loader invoked by prepare',
+  // Login owns the proxy and always stops it. This method cannot see that server.
+  stopProxyServer: 'proxy lifecycle is owned by login and is not a user command',
 
   // Push helper used only by the resident connection. Not part of the public type definitions.
   simulateActivity: 'internal push-connection helper',

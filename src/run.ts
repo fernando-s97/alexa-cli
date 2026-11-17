@@ -52,7 +52,7 @@ export async function run(argv: readonly string[], deps: Dependencies): Promise<
     const registrationRaw = deps.env.ALEXA_REGISTRATION;
     const registration = parseRegistration(registrationRaw);
     secrets = collectSecrets(registration, registrationRaw);
-    const endpoint = resolveEndpoint(parsed.flags, deps.env);
+    const endpoint = resolveEndpoint(parsed.flags, deps.env, registration);
     const alexa = await openSession(
       deps.createAlexaRemote,
       registration,
