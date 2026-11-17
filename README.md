@@ -1,2 +1,54 @@
 # alexa-cli
-Thin TypeScript CLI over alexa-remote2 to control Alexa (Amazon Brazil by default).
+
+Thin TypeScript CLI over [alexa-remote2](https://github.com/Apollon77/alexa-remote). Amazon Brazil by default (`amazon.com.br`, `pt-BR`).
+
+## Install
+
+```bash
+npm ci --ignore-scripts
+npm run build
+npm link
+```
+
+## Login
+
+The registration data (refresh token, cookie, and `formerRegistrationData`) is read from `ALEXA_REGISTRATION` only. This program does not talk to a secret manager and does not write credentials to disk. Any other secret store works the same way.
+
+`login` prints the new registration JSON only when stdout is not a terminal. Open the `http://127.0.0.1:<port>/` URL from stderr and sign in. The proxy listens on `127.0.0.1` only and shuts down when login finishes or times out.
+
+```bash
+alexa-cli login | bws secret edit <secret-id> --value "$(cat)"
+```
+
+```bash
+bws run -- alexa-cli getDevices
+```
+
+Override the defaults with `--amazon-page` / `ALEXA_AMAZON_PAGE` and `--accept-language` / `ALEXA_ACCEPT_LANGUAGE`.
+
+When Amazon rejects the saved registration, the command exits with code 2. Run `login` again. There is no token refresh.
+
+## Examples
+
+```bash
+bws run -- alexa-cli getDevices
+bws run -- alexa-cli sendSequenceCommand --serialOrName "Kitchen" --command speak --value "Hello"
+bws run -- alexa-cli sendSequenceCommand --serialOrName "Kitchen" --command textCommand --value "what time is it"
+bws run -- alexa-cli setDoNotDisturb --serialOrName "Kitchen" --enabled true
+bws run -- alexa-cli sendCommand --serialOrName "Kitchen" --command volume --value 20
+bws run -- alexa-cli getListsV2
+bws run -- alexa-cli getAutomationRoutines --limit 20
+bws run -- alexa-cli executeAutomationRoutine --serialOrName "Kitchen" --routine "Good night"
+```
+
+Results are JSON on stdout. Human-facing messages go to stderr. `alexa-cli --help` lists every command.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 2 | Authentication expired or invalid |
+| 1 | Any other error |
+
+Branch on the exit code. Do not parse the message text.
