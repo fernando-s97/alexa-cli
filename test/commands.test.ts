@@ -1,0 +1,268 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { COMMANDS, type ParamType } from '../src/commands';
+import { EXIT_AUTH, EXIT_ERROR, EXIT_OK } from '../src/errors';
+import { run } from '../src/run';
+import {
+  COOKIE_SENTINEL,
+  createHarness,
+  installNetworkGuard,
+  PRIVATE_KEY_SENTINEL,
+  REFRESH_SENTINEL,
+  registrationEnv,
+} from './helpers';
+
+installNetworkGuard();
+
+function sample(type: ParamType): string {
+  switch (type) {
+    case 'text':
+      return 'sample';
+    case 'number':
+      return '3';
+    case 'boolean':
+      return 'true';
+    case 'json':
+      return '{"a":1}';
+    case 'jsonish':
+      return 'Kitchen';
+    case 'value':
+      return 'Hello';
+    default:
+      return 'sample';
+  }
+}
+
+function expected(type: ParamType): unknown {
+  switch (type) {
+    case 'text':
+      return 'sample';
+    case 'number':
+      return 3;
+    case 'boolean':
+      return true;
+    case 'json':
+      return { a: 1 };
+    case 'jsonish':
+      return 'Kitchen';
+    case 'value':
+      return 'Hello';
+    default:
+      return 'sample';
+  }
+}
+
+function userArgs(args: unknown[]): unknown[] {
+  return args.filter((arg) => typeof arg !== 'function');
+}
+
+test('invokes each library method with the same parameter names', async () => {
+  for (const command of COMMANDS) {
+    const harness = createHarness();
+    const argv = [command.name];
+    for (const item of command.params) argv.push(`--${item.name}`, sample(item.type));
+    const code = await run(argv, harness.deps);
+    assert.equal(code, EXIT_OK, command.name);
+    const call = harness.fake.calls.find((entry) => entry.name === command.name);
+    assert.ok(call, command.name);
+    assert.deepEqual(
+      userArgs(call.args),
+      command.params.map((item) => expected(item.type)),
+      command.name,
+    );
+    const stdout = harness.stdout.text();
+    assert.equal(stdout.includes(REFRESH_SENTINEL), false);
+    assert.equal(JSON.parse(stdout) !== undefined, true);
+  }
+});
+
+test('covers speak, textCommand, routines, lists, volume, and do not disturb', async () => {
+  const speak = createHarness();
+  assert.equal(
+    await run(
+      ['sendSequenceCommand', '--serialOrName', 'Kitchen', '--command', 'speak', '--value', 'Hello'],
+      speak.deps,
+    ),
+    EXIT_OK,
+  );
+  assert.deepEqual(userArgs(speak.fake.calls.find((call) => call.name === 'sendSequenceCommand')?.args ?? []), [
+    'Kitchen',
+    'speak',
+    'Hello',
+  ]);
+
+  const textCommand = createHarness();
+  assert.equal(
+    await run(
+      ['sendSequenceCommand', '--serialOrName', 'Kitchen', '--command', 'textCommand', '--value', 'what time is it'],
+      textCommand.deps,
+    ),
+    EXIT_OK,
+  );
+  assert.deepEqual(
+    userArgs(textCommand.fake.calls.find((call) => call.name === 'sendSequenceCommand')?.args ?? []),
+    ['Kitchen', 'textCommand', 'what time is it'],
+  );
+
+  const volume = createHarness();
+  assert.equal(
+    await run(['sendCommand', '--serialOrName', 'Kitchen', '--command', 'volume', '--value', '20'], volume.deps),
+    EXIT_OK,
+  );
+  assert.deepEqual(userArgs(volume.fake.calls.find((call) => call.name === 'sendCommand')?.args ?? []), [
+    'Kitchen',
+    'volume',
+    20,
+  ]);
+
+  const dnd = createHarness();
+  assert.equal(
+    await run(['setDoNotDisturb', '--serialOrName', 'Kitchen', '--enabled', 'false'], dnd.deps),
+    EXIT_OK,
+  );
+  assert.deepEqual(userArgs(dnd.fake.calls.find((call) => call.name === 'setDoNotDisturb')?.args ?? []), [
+    'Kitchen',
+    false,
+  ]);
+
+  const routines = createHarness();
+  assert.equal(await run(['getAutomationRoutines', '--limit', '20'], routines.deps), EXIT_OK);
+  assert.deepEqual(userArgs(routines.fake.calls.find((call) => call.name === 'getAutomationRoutines')?.args ?? []), [
+    20,
+  ]);
+  assert.equal(
+    await run(
+      ['executeAutomationRoutine', '--serialOrName', 'Kitchen', '--routine', 'Good night'],
+      routines.deps,
+    ),
+    EXIT_OK,
+  );
+  assert.deepEqual(
+    userArgs(routines.fake.calls.find((call) => call.name === 'executeAutomationRoutine')?.args ?? []),
+    ['Kitchen', 'Good night'],
+  );
+
+  const lists = createHarness();
+  assert.equal(await run(['getListsV2'], lists.deps), EXIT_OK);
+  assert.equal(
+    await run(['addListItem', '--listId', 'shopping', '--options', '{"value":"milk"}'], lists.deps),
+    EXIT_OK,
+  );
+  assert.deepEqual(userArgs(lists.fake.calls.find((call) => call.name === 'addListItem')?.args ?? []), [
+    'shopping',
+    { value: 'milk' },
+  ]);
+});
+
+test('writes JSON to stdout and exits 0', async () => {
+  const harness = createHarness();
+  const code = await run(['getDevices'], harness.deps);
+  assert.equal(code, EXIT_OK);
+  assert.deepEqual(JSON.parse(harness.stdout.text()), { method: 'getDevices' });
+  assert.equal(harness.stderr.text(), '');
+});
+
+test('exits 2 when authentication is expired or invalid', async () => {
+  const harness = createHarness();
+  harness.fake.handlers.set('getDevices', (_args, callback) => {
+    callback?.(new Error(`401 Unauthorized ${REFRESH_SENTINEL}`));
+  });
+  const code = await run(['getDevices'], harness.deps);
+  assert.equal(code, EXIT_AUTH);
+  assert.equal(harness.stdout.text(), '');
+  assert.match(harness.stderr.text(), /Authentication expired or invalid/);
+  assert.equal(harness.stderr.text().includes(REFRESH_SENTINEL), false);
+  assert.equal(harness.stderr.text().includes(COOKIE_SENTINEL), false);
+  assert.equal(harness.stderr.text().includes(PRIVATE_KEY_SENTINEL), false);
+});
+
+test('exits 1 on other errors', async () => {
+  const harness = createHarness();
+  harness.fake.handlers.set('getMedia', (_args, callback) => {
+    callback?.(new Error(`Unknown Device ${REFRESH_SENTINEL}`));
+  });
+  const code = await run(['getMedia', '--serialOrName', 'Kitchen'], harness.deps);
+  assert.equal(code, EXIT_ERROR);
+  assert.equal(harness.stdout.text(), '');
+  assert.match(harness.stderr.text(), /Unknown Device/);
+  assert.equal(harness.stderr.text().includes(REFRESH_SENTINEL), false);
+});
+
+test('defaults to amazon.com.br and pt-BR', async () => {
+  const harness = createHarness();
+  assert.equal(await run(['getEndpoints'], harness.deps), EXIT_OK);
+  assert.equal(harness.fake.session._options.amazonPage, 'amazon.com.br');
+  assert.equal(harness.fake.session._options.acceptLanguage, 'pt-BR');
+  assert.equal(harness.fake.session.baseUrl, 'alexa.amazon.com.br');
+  assert.equal(harness.fake.session._options.cookieRefreshInterval, 0);
+  assert.equal(harness.fake.session._options.logger, undefined);
+});
+
+test('flags and env override amazon page and language', async () => {
+  const fromEnv = createHarness({
+    env: {
+      ...registrationEnv(),
+      ALEXA_AMAZON_PAGE: 'amazon.co.uk',
+      ALEXA_ACCEPT_LANGUAGE: 'en-GB',
+    },
+  });
+  assert.equal(await run(['getUsersMe'], fromEnv.deps), EXIT_OK);
+  assert.equal(fromEnv.fake.session._options.amazonPage, 'amazon.co.uk');
+  assert.equal(fromEnv.fake.session._options.acceptLanguage, 'en-GB');
+  assert.equal(fromEnv.fake.session.baseUrl, 'alexa.amazon.co.uk');
+
+  const fromFlag = createHarness({
+    env: {
+      ...registrationEnv(),
+      ALEXA_AMAZON_PAGE: 'amazon.de',
+      ALEXA_ACCEPT_LANGUAGE: 'de-DE',
+    },
+  });
+  assert.equal(
+    await run(['--amazon-page', 'amazon.com', '--accept-language', 'en-US', 'getHousehold'], fromFlag.deps),
+    EXIT_OK,
+  );
+  assert.equal(fromFlag.fake.session._options.amazonPage, 'amazon.com');
+  assert.equal(fromFlag.fake.session._options.acceptLanguage, 'en-US');
+});
+
+test('does not refresh or rotate credentials', async () => {
+  const harness = createHarness({ env: registrationEnv({ logger: 'must-not-be-used' }) });
+  assert.equal(await run(['getDevices'], harness.deps), EXIT_OK);
+  const blocked = harness.fake.calls.filter((call) =>
+    call.name === 'refreshCookie' || call.name === 'generateCookie' || call.name === 'init',
+  );
+  assert.deepEqual(blocked, []);
+  assert.equal(
+    harness.cookieCalls.some((call) => call.name === 'refreshAlexaCookie'),
+    false,
+  );
+  assert.equal(harness.fake.session._options.logger, undefined);
+  assert.equal(harness.fake.session._options.cookieRefreshInterval, 0);
+});
+
+test('help and usage do not require a credential or call Amazon', async () => {
+  const help = createHarness({ env: {} });
+  assert.equal(await run(['--help'], help.deps), EXIT_OK);
+  assert.match(help.stderr.text(), /getDevices/);
+  assert.match(help.stderr.text(), /login/);
+  assert.equal(help.stdout.text(), '');
+  assert.deepEqual(help.fake.calls, []);
+
+  const commandHelp = createHarness({ env: {} });
+  assert.equal(await run(['sendSequenceCommand', '--help'], commandHelp.deps), EXIT_OK);
+  assert.match(commandHelp.stderr.text(), /--command/);
+  assert.deepEqual(commandHelp.fake.calls, []);
+
+  const missing = createHarness({ env: {} });
+  assert.equal(await run(['getDevices'], missing.deps), EXIT_ERROR);
+  assert.match(missing.stderr.text(), /ALEXA_REGISTRATION is not set/);
+  assert.equal(missing.stdout.text(), '');
+  assert.deepEqual(missing.fake.calls, []);
+
+  const invalid = createHarness({ env: { ALEXA_REGISTRATION: `${REFRESH_SENTINEL} {` } });
+  assert.equal(await run(['getDevices'], invalid.deps), EXIT_ERROR);
+  assert.match(invalid.stderr.text(), /not valid JSON/);
+  assert.equal(invalid.stderr.text().includes(REFRESH_SENTINEL), false);
+  assert.equal(invalid.stdout.text(), '');
+});

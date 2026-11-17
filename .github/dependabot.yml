@@ -1,0 +1,25 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # alexa-remote2 and alexa-cookie2 are separate groups so Dependabot opens
+    # separate pull requests. Read the upstream diff before merging either one.
+    groups:
+      alexa-remote2:
+        patterns:
+          - alexa-remote2
+      alexa-cookie2:
+        patterns:
+          - alexa-cookie2
+      other-dependencies:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - alexa-remote2
+          - alexa-cookie2
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

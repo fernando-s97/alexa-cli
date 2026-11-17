@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { EXIT_OK } from '../src/errors';
+import { run } from '../src/run';
+import type { AlexaCookieApi } from '../src/types';
+import {
+  COOKIE_SENTINEL,
+  createHarness,
+  installNetworkGuard,
+  PRIVATE_KEY_SENTINEL,
+  REFRESH_SENTINEL,
+  registrationEnv,
+  trackWrites,
+} from './helpers';
+
+installNetworkGuard();
+
+test('does not write files or leak ALEXA_REGISTRATION', async () => {
+  const tracked = await trackWrites(async () => {
+    const success = createHarness();
+    success.fake.handlers.set('getDevices', (_args, callback) => {
+      callback?.(null, { devices: [{ name: 'Echo', cookie: REFRESH_SENTINEL, note: COOKIE_SENTINEL }] });
+    });
+    const successCode = await run(['getDevices'], success.deps);
+
+    const failure = createHarness();
+    failure.fake.handlers.set('getDevices', (_args, callback) => {
+      callback?.(new Error(`boom ${REFRESH_SENTINEL} ${PRIVATE_KEY_SENTINEL}`));
+    });
+    const failureCode = await run(['getDevices'], failure.deps);
+
+    const calls: string[] = [];
+    const cookie: AlexaCookieApi = {
+      generateAlexaCookie(_email, _password, _options, callback) {
+        calls.push('generate');
+        callback(new Error('Please open http://127.0.0.1:9/ with your browser'), null);
+        setImmediate(() => {
+          callback(null, { refreshToken: 'piped-refresh-token-value', localCookie: 'session=piped' });
+        });
+      },
+      stopProxyServer(callback) {
+        calls.push('stop');
+        callback?.();
+      },
+    };
+    const piped = createHarness({ env: registrationEnv(), alexaCookie: cookie });
+    const loginCode = await run(['login'], piped.deps);
+
+    return { success, successCode, failure, failureCode, piped, loginCode, calls };
+  });
+
+  assert.deepEqual(tracked.writes, []);
+  const { success, successCode, failure, failureCode, piped, loginCode, calls } = tracked.result;
+  assert.equal(successCode, EXIT_OK);
+  assert.equal(success.stdout.text().includes(REFRESH_SENTINEL), false);
+  assert.equal(success.stdout.text().includes(COOKIE_SENTINEL), false);
+  assert.equal(success.stderr.text().includes(REFRESH_SENTINEL), false);
+  assert.match(success.stdout.text(), /Echo/);
+
+  assert.notEqual(failureCode, EXIT_OK);
+  assert.equal(failure.stdout.text(), '');
+  assert.equal(failure.stderr.text().includes(REFRESH_SENTINEL), false);
+  assert.equal(failure.stderr.text().includes(PRIVATE_KEY_SENTINEL), false);
+
+  assert.equal(loginCode, EXIT_OK);
+  assert.equal(piped.stdout.text().includes(REFRESH_SENTINEL), false);
+  assert.equal(piped.stderr.text().includes(REFRESH_SENTINEL), false);
+  assert.equal(piped.stderr.text().includes('piped-refresh-token-value'), false);
+  assert.equal(calls.includes('stop'), true);
+});

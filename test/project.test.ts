@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'child_process';
+import fs from 'fs';
+import path from 'path';
+import test from 'node:test';
+import { installNetworkGuard, ROOT } from './helpers';
+
+installNetworkGuard();
+
+test('pins exact dependency versions and commits the lockfile', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as {
+    dependencies: Record<string, string>;
+    devDependencies: Record<string, string>;
+  };
+  for (const section of [pkg.dependencies, pkg.devDependencies]) {
+    for (const [name, version] of Object.entries(section)) {
+      assert.equal(version.includes('^'), false, name);
+      assert.equal(version.includes('~'), false, name);
+      assert.match(version, /^\d+\.\d+\.\d+/, name);
+    }
+  }
+  assert.equal(pkg.dependencies['alexa-remote2'], '8.1.1');
+  assert.equal(pkg.dependencies['alexa-cookie2'], '5.0.6');
+  assert.equal(pkg.dependencies.https, '1.0.0');
+
+  const lockPath = path.join(ROOT, 'package-lock.json');
+  assert.equal(fs.existsSync(lockPath), true);
+  const lock = fs.readFileSync(lockPath, 'utf8');
+  assert.match(lock, /"node_modules\/alexa-remote2"/);
+  assert.match(lock, /"node_modules\/alexa-cookie2"/);
+  assert.match(lock, /"version": "8\.1\.1"/);
+  assert.match(lock, /"version": "5\.0\.6"/);
+});
+
+test('documents install, login, examples, and exit codes', () => {
+  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  assert.match(readme, /npm ci --ignore-scripts/);
+  assert.match(readme, /alexa-cli login \| bws secret edit <secret-id> --value "\$\(cat\)"/);
+  assert.match(readme, /bws run -- alexa-cli/);
+  assert.match(readme, /any other secret store/i);
+  assert.match(readme, /amazon\.com\.br/);
+  assert.match(readme, /pt-BR/);
+  assert.match(readme, /speak/);
+  assert.match(readme, /textCommand/);
+  assert.match(readme, /\|\s*0\s*\|\s*Success/);
+  assert.match(readme, /\|\s*2\s*\|\s*Authentication expired or invalid/);
+  assert.match(readme, /\|\s*1\s*\|\s*Any other error/);
+});
+
+test('CI runs lint, typecheck, and tests with npm ci --ignore-scripts', () => {
+  const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+  assert.match(workflow, /pull_request:/);
+  assert.match(workflow, /npm ci --ignore-scripts/);
+  assert.match(workflow, /npm run lint/);
+  assert.match(workflow, /npm run typecheck/);
+  assert.match(workflow, /npm test/);
+});
+
+test('Dependabot upgrades alexa-remote2 and alexa-cookie2 in separate pull requests', () => {
+  const config = fs.readFileSync(path.join(ROOT, '.github/dependabot.yml'), 'utf8');
+  assert.match(config, /package-ecosystem:\s*npm/);
+  const remote = config.indexOf('alexa-remote2:');
+  const cookie = config.indexOf('alexa-cookie2:');
+  const other = config.indexOf('other-dependencies:');
+  assert.equal(remote > 0, true);
+  assert.equal(cookie > remote, true);
+  assert.equal(other > cookie, true);
+  assert.match(config.slice(remote, cookie), /patterns:\s*\n\s*- alexa-remote2/);
+  assert.match(config.slice(cookie, other), /patterns:\s*\n\s*- alexa-cookie2/);
+  assert.match(config.slice(other), /exclude-patterns:[\s\S]*alexa-remote2[\s\S]*alexa-cookie2/);
+});
+
+test('source does not couple to a secret manager, MCP, or file writes', () => {
+  const files = fs
+    .readdirSync(path.join(ROOT, 'src'))
+    .filter((name) => name.endsWith('.ts') && !name.endsWith('.d.ts'));
+  const source = files.map((name) => fs.readFileSync(path.join(ROOT, 'src', name), 'utf8')).join('\n');
+  assert.doesNotMatch(source, /bitwarden|@bitwarden|keytar|aws-sdk|@aws-sdk|secret-manager|1password/i);
+  assert.doesNotMatch(source, /writeFile|appendFile|createWriteStream/);
+  assert.doesNotMatch(source, /\bmcp\b|@modelcontextprotocol/i);
+  assert.equal(source.includes('.refreshAlexaCookie('), false);
+});
+
+test('the executable help text does not touch the network', () => {
+  const env = { ...process.env };
+  delete env.ALEXA_REGISTRATION;
+  const result = spawnSync(process.execPath, [path.join(ROOT, 'bin/alexa-cli.js'), '--help'], {
+    encoding: 'utf8',
+    env,
+    timeout: 20000,
+  });
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /getDevices/);
+  assert.match(result.stderr, /login/);
+});
