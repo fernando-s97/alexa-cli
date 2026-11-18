@@ -56,3 +56,22 @@ Results are JSON on stdout. Human-facing messages go to stderr. `alexa-cli --hel
 | 1 | Any other error |
 
 Branch on the exit code. Do not parse the message text.
+
+## MCP
+
+`alexa-cli --mcp` serves the same commands as MCP tools on stdin and stdout. It does not open a network port and it has no login tool. Log in with the CLI, then start the server with `ALEXA_REGISTRATION` set. Any secret store works the same way.
+
+```bash
+bws run -- alexa-cli --mcp
+```
+
+```json
+{
+  "mcpServers": {
+    "alexa": {
+      "command": "bws",
+      "args": ["run", "--", "alexa-cli", "--mcp"]
+    }
+  }
+}
+```

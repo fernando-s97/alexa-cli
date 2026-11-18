@@ -1,12 +1,21 @@
 import { defaultDependencies } from './dependencies';
 import { EXIT_ERROR } from './errors';
+import { startMcp } from './mcp';
 import { run } from './run';
 
-run(process.argv.slice(2), defaultDependencies())
-  .then((code) => {
-    process.exit(code);
-  })
-  .catch(() => {
+const argv = process.argv.slice(2);
+if (argv.includes('--mcp')) {
+  startMcp(defaultDependencies()).catch(() => {
     process.stderr.write('Unexpected error\n');
     process.exit(EXIT_ERROR);
   });
+} else {
+  run(argv, defaultDependencies())
+    .then((code) => {
+      process.exit(code);
+    })
+    .catch(() => {
+      process.stderr.write('Unexpected error\n');
+      process.exit(EXIT_ERROR);
+    });
+}
