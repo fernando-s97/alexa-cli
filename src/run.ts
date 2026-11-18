@@ -1,12 +1,13 @@
 import { parseArgv } from './argv';
-import { COMMAND_BY_NAME, commandHelp, rootHelp, type CommandSpec } from './commands';
+import { COMMAND_BY_NAME, commandHelp, rootHelp } from './commands';
 import { coerce } from './coerce';
 import { resolveEndpoint } from './config';
 import { AuthExpiredError, CliError, EXIT_AUTH, EXIT_ERROR, EXIT_OK, errorText, isAuthError } from './errors';
+import { invokeCommand } from './invoke';
 import { login } from './login';
 import { collectSecrets, redact } from './redact';
 import { openSession, parseRegistration } from './session';
-import type { AlexaSession, Dependencies } from './types';
+import type { Dependencies } from './types';
 
 const GLOBAL_FLAGS = new Set(['amazon-page', 'accept-language']);
 const LOGIN_FLAGS = new Set(['amazon-page', 'accept-language', 'timeout', 'proxy-port']);
@@ -37,6 +38,7 @@ export async function run(argv: readonly string[], deps: Dependencies): Promise<
         stdout: deps.stdout,
         stderr: deps.stderr,
         stdoutIsTTY: deps.stdoutIsTTY,
+        processStdout: deps.processStdout,
         alexaCookie: deps.alexaCookie,
       });
     }
@@ -59,7 +61,12 @@ export async function run(argv: readonly string[], deps: Dependencies): Promise<
       endpoint.amazonPage,
       endpoint.acceptLanguage,
     );
-    const result = await invoke(alexa, command, parsed.flags);
+    const values = new Map<string, unknown>();
+    for (const item of command.params) {
+      const raw = parsed.flags.get(item.name);
+      if (raw !== undefined) values.set(item.name, coerce(raw, item.type, item.name));
+    }
+    const result = await invokeCommand(alexa, command, values);
     writeJson(deps.stdout, result, secrets);
     return EXIT_OK;
   } catch (err) {
@@ -76,60 +83,6 @@ function rejectUnknownFlags(flags: ReadonlyMap<string, string>, allowed: Readonl
   for (const name of flags.keys()) {
     if (!allowed.has(name)) throw new CliError(`unknown option --${name}`);
   }
-}
-
-async function invoke(
-  alexa: AlexaSession,
-  command: CommandSpec,
-  flags: ReadonlyMap<string, string>,
-): Promise<unknown> {
-  const fn = alexa[command.name];
-  if (typeof fn !== 'function') throw new CliError(`method ${command.name} is not available`);
-
-  const before: unknown[] = [];
-  const after: unknown[] = [];
-  const leading = command.params.filter((item) => !item.afterCallback);
-  let lastProvided = -1;
-  leading.forEach((item, index) => {
-    if (flags.has(item.name)) lastProvided = index;
-  });
-  for (const item of command.params) {
-    if (item.required && !flags.has(item.name)) throw new CliError(`missing --${item.name}`);
-  }
-  for (let index = 0; index <= lastProvided; index += 1) {
-    const item = leading[index];
-    if (!item) continue;
-    const raw = flags.get(item.name);
-    before.push(raw === undefined ? undefined : coerce(raw, item.type, item.name));
-  }
-  for (const item of command.params) {
-    if (!item.afterCallback || !flags.has(item.name)) continue;
-    const raw = flags.get(item.name);
-    if (raw === undefined) continue;
-    after.push(coerce(raw, item.type, item.name));
-  }
-
-  if (command.sync) return (fn as (...args: unknown[]) => unknown).call(alexa, ...before);
-
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const callback = (...args: unknown[]): void => {
-      if (settled) return;
-      settled = true;
-      if (command.authentication) {
-        const authenticated = args[0];
-        const err = args[1];
-        if (authenticated === true && !err) resolve(true);
-        else if (err && !isAuthError(err) && authenticated !== false) reject(err);
-        else reject(new AuthExpiredError());
-        return;
-      }
-      const err = args[0];
-      if (err) reject(err);
-      else resolve(args[1]);
-    };
-    (fn as (...args: unknown[]) => unknown).call(alexa, ...before, callback, ...after);
-  });
 }
 
 function writeJson(stdout: NodeJS.WritableStream, value: unknown, secrets: readonly string[]): void {

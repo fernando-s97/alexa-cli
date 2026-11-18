@@ -17,6 +17,8 @@ export interface LoginInput {
   stderr: NodeJS.WritableStream;
   stdoutIsTTY: boolean;
   alexaCookie: AlexaCookieApi;
+  /** Stream silenced while the proxy runs. Defaults to process.stdout. */
+  processStdout?: NodeJS.WritableStream;
 }
 
 export async function login(input: LoginInput): Promise<number> {
@@ -48,8 +50,9 @@ export async function login(input: LoginInput): Promise<number> {
 
   let settled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const stdoutWasProcess = input.stdout === process.stdout;
-  const silenced = silenceProcessStdout();
+  const processStdout = input.processStdout ?? process.stdout;
+  const stdoutWasProcess = input.stdout === processStdout;
+  const silenced = silenceStdout(processStdout);
   const onSignal = (): void => {
     if (settled) return;
     settled = true;
@@ -117,10 +120,10 @@ interface SilencedStdout {
   writeOriginal: (chunk: string) => void;
 }
 
-function silenceProcessStdout(): SilencedStdout {
-  const original = process.stdout.write.bind(process.stdout) as typeof process.stdout.write;
+function silenceStdout(target: NodeJS.WritableStream): SilencedStdout {
+  const original = target.write.bind(target) as typeof process.stdout.write;
   let restored = false;
-  process.stdout.write = ((
+  target.write = ((
     _chunk: string | Uint8Array,
     encoding?: BufferEncoding | ((error?: Error | null) => void),
     callback?: (error?: Error | null) => void,
@@ -133,7 +136,7 @@ function silenceProcessStdout(): SilencedStdout {
     restore: () => {
       if (restored) return;
       restored = true;
-      process.stdout.write = original;
+      target.write = original;
     },
     writeOriginal: (chunk: string) => {
       original(chunk);

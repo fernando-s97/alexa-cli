@@ -56,3 +56,27 @@ Results are JSON on stdout. Human-facing messages go to stderr. `alexa-cli --hel
 | 1 | Any other error |
 
 Branch on the exit code. Do not parse the message text.
+
+## MCP
+
+`alexa-cli --mcp` serves the same commands as MCP tools on stdin and stdout. It does not open a network port and it has no login tool. Log in with the CLI, then start the server with `ALEXA_REGISTRATION` set. Any secret store works the same way. Restart the server after a new login: the process keeps the registration it was started with. The in-memory session is discarded only when opening that session fails. A session that opened successfully stays cached for the life of the process.
+
+Do not write a Bitwarden access token into the client config. Pass `BWS_ACCESS_TOKEN` through from the environment:
+
+```json
+{
+  "mcpServers": {
+    "alexa": {
+      "command": "bash",
+      "args": [
+        "-c",
+        "BWS_ACCESS_TOKEN=\"$BITWARDEN_SECRETS_MANAGER_TOKEN\" exec bws run --project-id <project-id> -- alexa-cli --mcp"
+      ]
+    }
+  }
+}
+```
+
+## Security notes
+
+`npm audit` reports high-severity picomatch ReDoS findings. They come from `http-proxy-middleware`, which is loaded only while `login` is running, and from `typescript-eslint`, which is a development dependency. Those packages are not overridden.

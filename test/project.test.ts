@@ -24,6 +24,8 @@ test('pins exact dependency versions and commits the lockfile', () => {
   assert.equal(pkg.dependencies['alexa-remote2'], '8.1.1');
   assert.equal(pkg.dependencies['alexa-cookie2'], '5.0.6');
   assert.equal(pkg.dependencies.https, '1.0.0');
+  assert.equal(pkg.dependencies['@modelcontextprotocol/sdk'], '1.32.2');
+  assert.equal(pkg.dependencies.zod, '4.6.7');
   assert.equal(overrides.cookie, '0.7.2');
 
   const lockPath = path.join(ROOT, 'package-lock.json');
@@ -49,6 +51,10 @@ test('documents install, login, examples, and exit codes', () => {
   assert.match(readme, /npm ci --ignore-scripts/);
   assert.match(readme, /alexa-cli login \| bws secret edit <secret-id> --value "\$\(cat\)"/);
   assert.match(readme, /bws run -- alexa-cli/);
+  assert.match(readme, /BWS_ACCESS_TOKEN/);
+  assert.match(readme, /--project-id/);
+  assert.match(readme, /Restart the server after a new login/);
+  assert.match(readme, /picomatch/);
   assert.match(readme, /any other secret store/i);
   assert.match(readme, /--proxy-port/);
   assert.match(readme, /ALEXA_PROXY_PORT/);
@@ -89,15 +95,16 @@ test('Dependabot upgrades alexa-remote2 and alexa-cookie2 in separate pull reque
   assert.match(config.slice(other), /exclude-patterns:[\s\S]*alexa-remote2[\s\S]*alexa-cookie2/);
 });
 
-test('source does not couple to a secret manager, MCP, or file writes', () => {
+test('source does not couple to a secret manager or file writes', () => {
   const files = fs
     .readdirSync(path.join(ROOT, 'src'))
     .filter((name) => name.endsWith('.ts') && !name.endsWith('.d.ts'));
   const source = files.map((name) => fs.readFileSync(path.join(ROOT, 'src', name), 'utf8')).join('\n');
   assert.doesNotMatch(source, /bitwarden|@bitwarden|keytar|aws-sdk|@aws-sdk|secret-manager|1password/i);
   assert.doesNotMatch(source, /writeFile|appendFile|createWriteStream/);
-  assert.doesNotMatch(source, /\bmcp\b|@modelcontextprotocol/i);
+  assert.doesNotMatch(source, /createServer|SSEServerTransport|StreamableHTTPServerTransport/);
   assert.equal(source.includes('.refreshAlexaCookie('), false);
+  assert.match(source, /StdioServerTransport/);
 });
 
 test('the executable help text does not touch the network', () => {
