@@ -1,7 +1,9 @@
+import { Writable } from 'stream';
+import { format } from 'util';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { COMMANDS, type CommandSpec, type ParamType } from './commands';
+import { COMMANDS, commandHelp, type CommandSpec, type ParamType } from './commands';
 import { resolveEndpoint } from './config';
 import { AuthExpiredError, errorText, isAuthError } from './errors';
 import { invokeCommand } from './invoke';
@@ -18,16 +20,14 @@ export function createMcpServer(deps: Dependencies): McpServer {
     server.registerTool(
       command.name,
       {
-        description: command.name,
+        description: commandHelp(command).trim(),
         inputSchema: inputShape(command),
       },
       async (args: Record<string, unknown>) => {
         try {
           const secrets = registrationSecrets(deps);
           const alexa = await sessions.get();
-          const result = await withDependencyLogsOnStderr(secrets, () =>
-            invokeCommand(alexa, command, new Map(Object.entries(args))),
-          );
+          const result = await invokeCommand(alexa, command, new Map(Object.entries(args)));
           const json = JSON.stringify(result === undefined ? null : result);
           return { content: [{ type: 'text' as const, text: redact(json, secrets) }] };
         } catch (err) {
@@ -42,9 +42,40 @@ export function createMcpServer(deps: Dependencies): McpServer {
 }
 
 export async function startMcp(deps: Dependencies): Promise<void> {
+  const secrets = registrationSecrets(deps);
+  const protocolWrite = process.stdout.write.bind(process.stdout) as typeof process.stdout.write;
+  const protocolStdout = new Writable({
+    write(chunk, encoding, callback) {
+      const ok = protocolWrite(chunk, encoding, callback);
+      if (ok === false) return;
+    },
+  });
+  routeProcessStdoutToStderr(secrets);
   const server = createMcpServer(deps);
-  const transport = new StdioServerTransport();
+  const transport = new StdioServerTransport(process.stdin, protocolStdout);
   await server.connect(transport);
+}
+
+function routeProcessStdoutToStderr(secrets: readonly string[]): void {
+  const writeStderr = (text: string): void => {
+    process.stderr.write(redact(text, secrets));
+  };
+  process.stdout.write = ((
+    chunk: string | Uint8Array,
+    encoding?: BufferEncoding | ((error?: Error | null) => void),
+    callback?: (error?: Error | null) => void,
+  ) => {
+    const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+    writeStderr(text);
+    const done = typeof encoding === 'function' ? encoding : callback;
+    if (done) done();
+    return true;
+  }) as typeof process.stdout.write;
+  const log = (...args: unknown[]): void => {
+    writeStderr(`${format(...args)}\n`);
+  };
+  console.log = log;
+  console.info = log;
 }
 
 function inputShape(command: CommandSpec): Record<string, z.ZodType> {
@@ -110,25 +141,5 @@ function registrationSecrets(deps: Dependencies): string[] {
     return collectSecrets(JSON.parse(raw), raw);
   } catch {
     return collectSecrets(undefined, raw);
-  }
-}
-
-async function withDependencyLogsOnStderr<T>(secrets: readonly string[], fn: () => Promise<T>): Promise<T> {
-  const original = process.stdout.write.bind(process.stdout) as typeof process.stdout.write;
-  process.stdout.write = ((
-    chunk: string | Uint8Array,
-    encoding?: BufferEncoding | ((error?: Error | null) => void),
-    callback?: (error?: Error | null) => void,
-  ) => {
-    const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
-    process.stderr.write(redact(text, secrets));
-    const done = typeof encoding === 'function' ? encoding : callback;
-    if (done) done();
-    return true;
-  }) as typeof process.stdout.write;
-  try {
-    return await fn();
-  } finally {
-    process.stdout.write = original;
   }
 }

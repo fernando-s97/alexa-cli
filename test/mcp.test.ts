@@ -88,39 +88,81 @@ test('an expired registration returns a login error and the server stays up', as
   }
 });
 
-test('dependency stdout during a tool call goes to stderr and secrets are redacted', async () => {
-  const harness = createHarness();
-  harness.fake.handlers.set('getDevices', (_args, callback) => {
-    console.log(`library ${REFRESH_SENTINEL}`);
-    process.stdout.write(`direct ${REFRESH_SENTINEL}\n`);
-    callback?.(null, { name: 'Echo', token: REFRESH_SENTINEL });
+test('overlapping stdio tool calls keep every response on stdout', async () => {
+  const { spawn } = await import('child_process');
+  const path = await import('path');
+  const { ROOT, registrationEnv } = await import('./helpers');
+  const child = spawn(process.execPath, [path.join(ROOT, 'bin/alexa-cli.js'), '--mcp'], {
+    env: {
+      ...process.env,
+      ...registrationEnv(),
+      ALEXA_CLI_FAKE: '1',
+    },
   });
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  const originalOut = process.stdout.write;
-  const originalErr = process.stderr.write;
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    stdout.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
-    return true;
-  }) as typeof process.stdout.write;
-  process.stderr.write = ((chunk: string | Uint8Array) => {
-    stderr.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
-    return true;
-  }) as typeof process.stderr.write;
-  const { client, close } = await connect(harness.deps);
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', (chunk: string) => {
+    stdout += chunk;
+  });
+  child.stderr.on('data', (chunk: string) => {
+    stderr += chunk;
+  });
+  const send = (message: unknown): void => {
+    child.stdin.write(`${JSON.stringify(message)}\n`);
+  };
+  const waitFor = async (id: number): Promise<void> => {
+    const started = Date.now();
+    while (!messages(stdout).some((message) => message.id === id)) {
+      if (Date.now() - started > 8000) {
+        throw new Error(`timed out waiting for response ${id}\nstdout=${stdout}\nstderr=${stderr}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+  };
+
   try {
-    const result = await client.callTool({ name: 'getDevices', arguments: {} });
-    const body = textOf(result);
-    assert.equal(result.isError, undefined);
-    assert.equal(body.includes(REFRESH_SENTINEL), false);
-    assert.match(body, /Echo/);
-    assert.equal(stdout.join('').includes('library'), false);
-    assert.equal(stdout.join('').includes(REFRESH_SENTINEL), false);
-    assert.equal(stderr.join('').includes(REFRESH_SENTINEL), false);
+    send({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-11-25',
+        capabilities: {},
+        clientInfo: { name: 'stdio-test', version: '0' },
+      },
+    });
+    await waitFor(1);
+    send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+
+    send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'getDevices', arguments: {} } });
+    send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'getUsersMe', arguments: {} } });
+    await waitFor(2);
+    await waitFor(3);
+
+    send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'getCards', arguments: {} } });
+    await waitFor(4);
+
+    send({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'getUsersMe', arguments: {} } });
+    send({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'getDevices', arguments: {} } });
+    await waitFor(5);
+    await waitFor(6);
+
+    send({ jsonrpc: '2.0', id: 7, method: 'tools/list' });
+    await waitFor(7);
+
+    for (const id of [1, 2, 3, 4, 5, 6, 7]) {
+      assert.equal(messages(stdout).some((message) => message.id === id), true, `missing stdout response ${id}`);
+    }
+    for (const marker of ['SETUP-LOG', 'SETUP-INFO', 'SETUP-DIRECT', 'PREPARE-LOG', 'CALL-getDevices', 'STDOUT-getDevices', 'CALL-getUsersMe', 'STDOUT-getUsersMe']) {
+      assert.equal(stdout.includes(marker), false, marker);
+      assert.equal(stderr.includes(marker), true, marker);
+    }
+    assert.equal(stdout.includes(REFRESH_SENTINEL), false);
+    assert.equal(stderr.includes(REFRESH_SENTINEL), false);
   } finally {
-    process.stdout.write = originalOut;
-    process.stderr.write = originalErr;
-    await close();
+    child.kill();
   }
 });
 
@@ -137,6 +179,14 @@ async function connect(deps: Dependencies): Promise<{ client: Client; close: () 
       await server.close();
     },
   };
+}
+
+function messages(stdout: string): { id?: number }[] {
+  return stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('{'))
+    .map((line) => JSON.parse(line) as { id?: number });
 }
 
 function textOf(result: unknown): string {

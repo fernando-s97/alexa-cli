@@ -4,7 +4,7 @@ import { EXIT_ERROR, EXIT_OK } from '../src/errors';
 import { login, PROXY_BIND } from '../src/login';
 import { run } from '../src/run';
 import type { AlexaCookieApi } from '../src/types';
-import { createHarness, installNetworkGuard, REFRESH_SENTINEL, registrationEnv } from './helpers';
+import { capture, createHarness, installNetworkGuard, REFRESH_SENTINEL, registrationEnv } from './helpers';
 
 installNetworkGuard();
 
@@ -121,25 +121,13 @@ test('login failure does not print registration data', async () => {
 });
 
 test('login stdout is exactly one JSON line when a dependency prints', async () => {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  const originalOut = process.stdout.write;
-  const originalErr = process.stderr.write;
-  const collectOut = ((chunk: string | Uint8Array) => {
-    stdout.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
-    return true;
-  }) as typeof process.stdout.write;
-  process.stdout.write = collectOut;
-  process.stderr.write = ((chunk: string | Uint8Array) => {
-    stderr.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
-    return true;
-  }) as typeof process.stderr.write;
-
+  const stdout = capture();
+  const stderr = capture();
+  const processWrite = process.stdout.write;
   const cookie: AlexaCookieApi = {
     generateAlexaCookie(_email, _password, _options, callback) {
-      console.log(`library log ${REFRESH_SENTINEL}`);
-      console.info('library info line');
-      process.stdout.write('direct stdout line\n');
+      stdout.stream.write(`library log ${REFRESH_SENTINEL}\n`);
+      stdout.stream.write('direct stdout line\n');
       callback(new Error(`Please open http://${PROXY_BIND}:9/ with your browser`), null);
       setImmediate(() => {
         callback(null, { refreshToken: 'piped-registration-token', localCookie: 'session=ok; csrf=ok' });
@@ -150,49 +138,40 @@ test('login stdout is exactly one JSON line when a dependency prints', async () 
     },
   };
 
-  try {
-    const code = await login({
-      flags: new Map(),
-      env: registrationEnv(),
-      stdout: process.stdout,
-      stderr: process.stderr,
-      stdoutIsTTY: false,
-      alexaCookie: cookie,
-    });
-    assert.equal(code, EXIT_OK);
-    const text = stdout.join('');
-    const lines = text.split('\n').filter((line) => line.length > 0);
-    assert.equal(lines.length, 1);
-    assert.equal(JSON.parse(lines[0] ?? '').refreshToken, 'piped-registration-token');
-    assert.equal(text.includes('library log'), false);
-    assert.equal(text.includes(REFRESH_SENTINEL), false);
-    assert.equal(stderr.join('').includes(REFRESH_SENTINEL), false);
-    process.stdout.write('after-restore\n');
-    assert.equal(stdout.join('').includes('after-restore'), true);
-  } finally {
-    process.stdout.write = originalOut;
-    process.stderr.write = originalErr;
-  }
+  const code = await login({
+    flags: new Map(),
+    env: registrationEnv(),
+    stdout: stdout.stream,
+    stderr: stderr.stream,
+    processStdout: stdout.stream,
+    stdoutIsTTY: false,
+    alexaCookie: cookie,
+  });
+  assert.equal(code, EXIT_OK);
+  const text = stdout.text();
+  const lines = text.split('\n').filter((line) => line.length > 0);
+  assert.equal(lines.length, 1);
+  assert.equal(JSON.parse(lines[0] ?? '').refreshToken, 'piped-registration-token');
+  assert.equal(text.includes('library log'), false);
+  assert.equal(text.includes(REFRESH_SENTINEL), false);
+  assert.equal(stderr.text().includes(REFRESH_SENTINEL), false);
+  stdout.stream.write('after-restore\n');
+  assert.equal(stdout.text().includes('after-restore'), true);
+  assert.equal(process.stdout.write, processWrite);
 });
 
 test('login restores stdout after success, timeout, and error', async () => {
-  const originalOut = process.stdout.write;
-  const originalErr = process.stderr.write;
-  const seen: string[] = [];
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    seen.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
-    return true;
-  }) as typeof process.stdout.write;
-  process.stderr.write = (() => true) as typeof process.stderr.write;
+  const processWrite = process.stdout.write;
+  const stdout = capture();
+  const stderr = capture();
   const restored = (marker: string): void => {
-    const before = seen.length;
-    process.stdout.write(marker);
-    assert.equal(seen.slice(before).join('').includes(marker), true);
+    stdout.stream.write(marker);
+    assert.equal(stdout.text().includes(marker), true);
   };
 
   const success: AlexaCookieApi = {
     generateAlexaCookie(_email, _password, _options, callback) {
-      process.stdout.write('noise\n');
+      stdout.stream.write('noise\n');
       callback(null, { refreshToken: 'ok-token-value', localCookie: 'session=ok; csrf=ok' });
     },
     stopProxyServer(callback) {
@@ -201,7 +180,7 @@ test('login restores stdout after success, timeout, and error', async () => {
   };
   const failure: AlexaCookieApi = {
     generateAlexaCookie(_email, _password, _options, callback) {
-      console.log('noise');
+      stdout.stream.write('noise\n');
       callback(new Error('login failed'), null);
     },
     stopProxyServer(callback) {
@@ -210,7 +189,7 @@ test('login restores stdout after success, timeout, and error', async () => {
   };
   const hang: AlexaCookieApi = {
     generateAlexaCookie(_email, _password, _options, callback) {
-      console.info('noise');
+      stdout.stream.write('noise\n');
       callback(new Error(`Please open http://${PROXY_BIND}:9/ with your browser`), null);
     },
     stopProxyServer(callback) {
@@ -218,49 +197,21 @@ test('login restores stdout after success, timeout, and error', async () => {
     },
   };
 
-  try {
-    assert.equal(
-      await login({
-        flags: new Map(),
-        env: {},
-        stdout: process.stdout,
-        stderr: process.stderr,
-        stdoutIsTTY: false,
-        alexaCookie: success,
-      }),
-      EXIT_OK,
-    );
-    restored('after-success');
-
-    assert.equal(
-      await login({
-        flags: new Map(),
-        env: {},
-        stdout: process.stdout,
-        stderr: process.stderr,
-        stdoutIsTTY: false,
-        alexaCookie: failure,
-      }),
-      EXIT_ERROR,
-    );
-    restored('after-error');
-
-    assert.equal(
-      await login({
-        flags: new Map([['timeout', '30']]),
-        env: {},
-        stdout: process.stdout,
-        stderr: process.stderr,
-        stdoutIsTTY: false,
-        alexaCookie: hang,
-      }),
-      EXIT_ERROR,
-    );
-    restored('after-timeout');
-  } finally {
-    process.stdout.write = originalOut;
-    process.stderr.write = originalErr;
-  }
+  const input = {
+    flags: new Map<string, string>(),
+    env: {},
+    stdout: stdout.stream,
+    stderr: stderr.stream,
+    processStdout: stdout.stream,
+    stdoutIsTTY: false,
+  };
+  assert.equal(await login({ ...input, alexaCookie: success }), EXIT_OK);
+  restored('after-success');
+  assert.equal(await login({ ...input, alexaCookie: failure }), EXIT_ERROR);
+  restored('after-error');
+  assert.equal(await login({ ...input, flags: new Map([['timeout', '30']]), alexaCookie: hang }), EXIT_ERROR);
+  restored('after-timeout');
+  assert.equal(process.stdout.write, processWrite);
 });
 
 test('proxy port flag wins over the env var and stays on 127.0.0.1', async () => {

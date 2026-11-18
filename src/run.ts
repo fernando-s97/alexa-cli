@@ -38,6 +38,7 @@ export async function run(argv: readonly string[], deps: Dependencies): Promise<
         stdout: deps.stdout,
         stderr: deps.stderr,
         stdoutIsTTY: deps.stdoutIsTTY,
+        processStdout: deps.processStdout,
         alexaCookie: deps.alexaCookie,
       });
     }

@@ -190,6 +190,7 @@ export function createHarness(options?: {
       stdout: stdout.stream,
       stderr: stderr.stream,
       stdoutIsTTY: options?.stdoutIsTTY ?? false,
+      processStdout: capture().stream,
     },
   };
 }

@@ -51,6 +51,10 @@ test('documents install, login, examples, and exit codes', () => {
   assert.match(readme, /npm ci --ignore-scripts/);
   assert.match(readme, /alexa-cli login \| bws secret edit <secret-id> --value "\$\(cat\)"/);
   assert.match(readme, /bws run -- alexa-cli/);
+  assert.match(readme, /BWS_ACCESS_TOKEN/);
+  assert.match(readme, /--project-id/);
+  assert.match(readme, /Restart the server after a new login/);
+  assert.match(readme, /picomatch/);
   assert.match(readme, /any other secret store/i);
   assert.match(readme, /--proxy-port/);
   assert.match(readme, /ALEXA_PROXY_PORT/);

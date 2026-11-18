@@ -4,7 +4,7 @@ import { startMcp } from './mcp';
 import { run } from './run';
 
 const argv = process.argv.slice(2);
-if (argv.includes('--mcp')) {
+if (argv[0] === '--mcp') {
   startMcp(defaultDependencies()).catch(() => {
     process.stderr.write('Unexpected error\n');
     process.exit(EXIT_ERROR);
