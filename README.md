@@ -26,6 +26,10 @@ bws run -- alexa-cli getDevices
 
 Override the defaults with `--amazon-page` / `ALEXA_AMAZON_PAGE` and `--accept-language` / `ALEXA_ACCEPT_LANGUAGE`.
 
+Choose a fixed proxy port with `--proxy-port` or `ALEXA_PROXY_PORT` (the flag wins). The default is a random free port. The proxy still listens only on `127.0.0.1`. The port must be an integer from 1 to 65535.
+
+Value arguments such as `--value 20`, `--value true`, and `--value null` are coerced to a number, boolean, and null. Prefix the text with `str:` to force a literal string: `--value str:20`, `--value str:true`, `--value str:null`.
+
 When Amazon rejects the saved registration, the command exits with code 2. Run `login` again. There is no token refresh.
 
 ## Examples

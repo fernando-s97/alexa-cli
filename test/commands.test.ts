@@ -154,6 +154,32 @@ test('covers speak, textCommand, routines, lists, volume, and do not disturb', a
   ]);
 });
 
+test('value coercion keeps numbers booleans and null, and str: forces a string', async () => {
+  const cases: { raw: string; expected: unknown }[] = [
+    { raw: '20', expected: 20 },
+    { raw: 'true', expected: true },
+    { raw: 'null', expected: null },
+    { raw: 'str:20', expected: '20' },
+    { raw: 'str:true', expected: 'true' },
+    { raw: 'str:null', expected: 'null' },
+  ];
+  for (const item of cases) {
+    const harness = createHarness();
+    assert.equal(
+      await run(
+        ['sendCommand', '--serialOrName', 'Kitchen', '--command', 'volume', '--value', item.raw],
+        harness.deps,
+      ),
+      EXIT_OK,
+    );
+    assert.deepEqual(userArgs(harness.fake.calls.find((call) => call.name === 'sendCommand')?.args ?? []), [
+      'Kitchen',
+      'volume',
+      item.expected,
+    ]);
+  }
+});
+
 test('writes JSON to stdout and exits 0', async () => {
   const harness = createHarness();
   const code = await run(['getDevices'], harness.deps);

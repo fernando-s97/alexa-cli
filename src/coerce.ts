@@ -44,7 +44,10 @@ function coerceJsonish(raw: string): unknown {
   return raw;
 }
 
+export const STRING_VALUE_PREFIX = 'str:';
+
 function coerceValue(raw: string): unknown {
+  if (raw.startsWith(STRING_VALUE_PREFIX)) return raw.slice(STRING_VALUE_PREFIX.length);
   const trimmed = raw.trim();
   if (trimmed === 'true') return true;
   if (trimmed === 'false') return false;

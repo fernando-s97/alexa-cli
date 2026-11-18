@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'child_process';
 import fs from 'fs';
+import { createRequire } from 'module';
 import path from 'path';
 import test from 'node:test';
 import { installNetworkGuard, ROOT } from './helpers';
@@ -12,7 +13,8 @@ test('pins exact dependency versions and commits the lockfile', () => {
     dependencies: Record<string, string>;
     devDependencies: Record<string, string>;
   };
-  for (const section of [pkg.dependencies, pkg.devDependencies]) {
+  const overrides = (pkg as { overrides?: Record<string, string> }).overrides ?? {};
+  for (const section of [pkg.dependencies, pkg.devDependencies, overrides]) {
     for (const [name, version] of Object.entries(section)) {
       assert.equal(version.includes('^'), false, name);
       assert.equal(version.includes('~'), false, name);
@@ -22,6 +24,7 @@ test('pins exact dependency versions and commits the lockfile', () => {
   assert.equal(pkg.dependencies['alexa-remote2'], '8.1.1');
   assert.equal(pkg.dependencies['alexa-cookie2'], '5.0.6');
   assert.equal(pkg.dependencies.https, '1.0.0');
+  assert.equal(overrides.cookie, '0.7.2');
 
   const lockPath = path.join(ROOT, 'package-lock.json');
   assert.equal(fs.existsSync(lockPath), true);
@@ -30,6 +33,15 @@ test('pins exact dependency versions and commits the lockfile', () => {
   assert.match(lock, /"node_modules\/alexa-cookie2"/);
   assert.match(lock, /"version": "8\.1\.1"/);
   assert.match(lock, /"version": "5\.0\.6"/);
+  assert.match(lock, /cookie-0\.7\.2\.tgz/);
+  assert.doesNotMatch(lock, /cookie-0\.6\.0\.tgz/);
+});
+
+test('the cookie override still parses cookie headers', () => {
+  const cookie = createRequire(__filename)('cookie') as { parse: (header: string) => Record<string, string> };
+  const parsed = cookie.parse('session-id=abc; csrf=def');
+  assert.equal(parsed['session-id'], 'abc');
+  assert.equal(parsed.csrf, 'def');
 });
 
 test('documents install, login, examples, and exit codes', () => {
@@ -38,6 +50,9 @@ test('documents install, login, examples, and exit codes', () => {
   assert.match(readme, /alexa-cli login \| bws secret edit <secret-id> --value "\$\(cat\)"/);
   assert.match(readme, /bws run -- alexa-cli/);
   assert.match(readme, /any other secret store/i);
+  assert.match(readme, /--proxy-port/);
+  assert.match(readme, /ALEXA_PROXY_PORT/);
+  assert.match(readme, /str:20/);
   assert.match(readme, /amazon\.com\.br/);
   assert.match(readme, /pt-BR/);
   assert.match(readme, /speak/);
