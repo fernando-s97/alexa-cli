@@ -92,13 +92,16 @@ test('overlapping stdio tool calls keep every response on stdout', async () => {
   const { spawn } = await import('child_process');
   const path = await import('path');
   const { ROOT, registrationEnv } = await import('./helpers');
-  const child = spawn(process.execPath, [path.join(ROOT, 'bin/alexa-cli.js'), '--mcp'], {
-    env: {
-      ...process.env,
-      ...registrationEnv(),
-      ALEXA_CLI_FAKE: '1',
+  const child = spawn(
+    process.execPath,
+    ['-r', path.join(ROOT, 'dist/test/fake-alexa-preload.js'), path.join(ROOT, 'bin/alexa-cli.js'), '--mcp'],
+    {
+      env: {
+        ...process.env,
+        ...registrationEnv(),
+      },
     },
-  });
+  );
   let stdout = '';
   let stderr = '';
   child.stdout.setEncoding('utf8');

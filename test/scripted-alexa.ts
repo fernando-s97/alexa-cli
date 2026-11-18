@@ -1,11 +1,11 @@
-import type { AlexaSession } from './types';
+import type { AlexaSession } from '../src/types';
 
 const DELAYS: Record<string, number> = {
   getDevices: 300,
   getUsersMe: 50,
 };
 
-/** In-process Alexa used only when ALEXA_CLI_FAKE=1, so stdio tests never call Amazon. */
+/** Test double for stdio tests. Not used by the shipped CLI. */
 export function createScriptedAlexa(): AlexaSession {
   const target: Record<string, unknown> = {
     _options: {},
