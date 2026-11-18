@@ -9,7 +9,7 @@ import { openSession, parseRegistration } from './session';
 import type { AlexaSession, Dependencies } from './types';
 
 const GLOBAL_FLAGS = new Set(['amazon-page', 'accept-language']);
-const LOGIN_FLAGS = new Set(['amazon-page', 'accept-language', 'timeout']);
+const LOGIN_FLAGS = new Set(['amazon-page', 'accept-language', 'timeout', 'proxy-port']);
 
 export async function run(argv: readonly string[], deps: Dependencies): Promise<number> {
   let secrets: string[] = [];
@@ -27,11 +27,11 @@ export async function run(argv: readonly string[], deps: Dependencies): Promise<
       rejectUnknownFlags(parsed.flags, LOGIN_FLAGS);
       if (parsed.help) {
         deps.stderr.write(
-          'Usage: alexa-cli login [--amazon-page page] [--accept-language tag] [--timeout ms]\n',
+          'Usage: alexa-cli login [--amazon-page page] [--accept-language tag] [--proxy-port n] [--timeout ms]\n',
         );
         return EXIT_OK;
       }
-      return login({
+      return await login({
         flags: parsed.flags,
         env: deps.env,
         stdout: deps.stdout,

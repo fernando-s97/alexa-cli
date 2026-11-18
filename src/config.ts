@@ -27,6 +27,19 @@ export function resolveEndpoint(
   return { amazonPage: amazonPage.trim(), acceptLanguage: acceptLanguage.trim() };
 }
 
+export function resolveProxyPort(flags: ReadonlyMap<string, string>, env: NodeJS.ProcessEnv): number {
+  const raw = flags.has('proxy-port') ? flags.get('proxy-port') : env.ALEXA_PROXY_PORT;
+  if (raw === undefined || raw.trim() === '') return 0;
+  if (!/^[0-9]+$/.test(raw.trim())) {
+    throw new CliError('Proxy port must be an integer from 1 to 65535');
+  }
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new CliError('Proxy port must be an integer from 1 to 65535');
+  }
+  return port;
+}
+
 export function resolveLoginTimeout(flags: ReadonlyMap<string, string>, env: NodeJS.ProcessEnv): number {
   const raw = flags.get('timeout') ?? env.ALEXA_LOGIN_TIMEOUT_MS ?? String(DEFAULT_LOGIN_TIMEOUT_MS);
   const timeout = Number(raw);

@@ -6,14 +6,14 @@ import test from 'node:test';
 import AlexaRemote from 'alexa-remote2';
 import { openSession } from '../src/session';
 import type { AlexaSession } from '../src/types';
-import { registration } from './helpers';
+import { installNetworkGuard, registration } from './helpers';
 
 const COMMS_ID = 'comms-123';
 const ALEXA_API_HOST = 'api.amazonalexa.com';
 
 test('createNotification reaches alerts and getConversations uses commsId', async () => {
+  const restoreGuard = installNetworkGuard();
   const seen: { host?: string; path?: string }[] = [];
-  const original = https.request;
   https.request = ((options: https.RequestOptions, callback?: (res: IncomingMessage) => void) => {
     const host = typeof options.host === 'string' ? options.host : undefined;
     const requestPath = typeof options.path === 'string' ? options.path : undefined;
@@ -55,7 +55,7 @@ test('createNotification reaches alerts and getConversations uses commsId', asyn
     assert.match(conversations.path ?? '', new RegExp(`/users/${COMMS_ID}/`));
     assert.equal((conversations.path ?? '').includes('undefined'), false);
   } finally {
-    https.request = original;
+    restoreGuard();
   }
 });
 
