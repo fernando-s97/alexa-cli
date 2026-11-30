@@ -92,7 +92,22 @@ MCP setup receives structured config from agent; user interaction only if agent 
 
 Shared outcome is an exclusive success or failure branch. Safe failures expose stable code, message, optional recovery capability and retrySafe (only when known no business effect occurred). Suggested mapping: CONFIGURATION_REQUIRED -> setup; INVALID_CONFIG -> configure; CREDENTIAL_MISSING/AUTH_EXPIRED -> login; CREDENTIAL_INVALID -> login or configuration correction according to cause; STORE_UNAVAILABLE/WRITE_UNCERTAIN -> reconcile/check status; FORBIDDEN/INVALID_INPUT -> correct request, never elevate; TIMEOUT/UPSTREAM_ERROR -> unknown outcome unless proven pre-dispatch. Preserve existing codes where possible; new names in fixtures are illustrative. CLI and MCP map shared errors independently without changing semantics.
 
-MCP application errors use isError:true and safe text, with structuredContent only when conforming to the declared outputSchema. **Empirical SDK finding:** pinned SDK rejected structuredContent.error against result-only schema (CI 46533537150, -32602). The new experimental schema exposes optional result and error fields and enforces exactly one branch in shared execution; this retains the success envelope. Validate both branches and malformed outcomes; consider top-level union if supported without private SDK APIs. If a host cannot consume structured errors, text contains actionable code and message. Baseline #14 has result-only output schema plus structured errors; this is a concrete compatibility defect to correct in subsequent implementation, not evidence that production has already been repaired. Do not weaken validation globally.
+**Owner-approved MCP mapping (2026-11-30):** follow the documented [MCP tool execution error pattern](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#error-handling). Keep the required success-only outputSchema, return structuredContent matching it on success plus serialized JSON text for compatibility. On application failure return isError:true and a TextContent block containing safe serialized application error JSON; omit structuredContent entirely. Protocol errors are reserved for protocol-level failures. The JSON inside TextContent is our application contract (not a standard MCP error schema).
+
+Example failure:
+```json
+{
+  "isError": true,
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"error\":{\"code\":\"AUTHENTICATION_REQUIRED\",\"message\":\"Connect the Amazon account with login before retrying.\",\"recovery\":{\"operation\":\"login\",\"retrySafe\":true}}}"
+    }
+  ]
+}
+```
+
+**Evidence and alternatives:** pinned SDK rejected structuredContent.error against result-only schema (CI 46533537150, -32602); upstream [SDK issue #2748](https://github.com/modelcontextprotocol/typescript-sdk/issues/2748) documents v1/v2 divergence and omission of structuredContent on error as a compatible approach. Optional result/error schema passed CI 46534098396 but weakens schema-level guarantees and is superseded; do not remove outputSchema or migrate SDK solely for this issue. Keep core success/failure strongly typed and perform mapping in MCP adapter only. Baseline #14 still emits structured errors against its result-only schema, so production correction belongs in the implementation PR. The revised fixture verifies required result, absence of structuredContent on failures, readable code/message/recovery, stable discovery and successful structured result; CI pending.
 
 No mandatory URL elicitation or tool list change; optional elicitation is version/capability-negotiated and never substitutes for guard. Login links must be temporary, safe and usable via environment-provided private routing; no arbitrary public bind. The protocol contract does not guarantee host UX or consumer autonomy.
 
@@ -106,8 +121,8 @@ Proposed migration: retain legacy ALEXA_REGISTRATION as explicit documented read
 | Storage | synthetic roundtrip, missing/invalid/nonzero/timeout/limit, literal argv, readback/uncertain writes, output secrecy |
 | Session | single-flight, rotation/config generation, explicit login, cancel/expiry, duplicate and late callback, no replay |
 | CLI | actual Commander help/parse, machine output, exit codes, setup/login guard |
-| MCP | pinned client + server, stable list, success/error schema, pre-dispatch guard, optional-capability absence, real stdio regression |
+| MCP | pinned client + server, stable list, required success schema, textual execution error contract, pre-dispatch guard, optional-capability absence, real stdio regression |
 | Security | capability enforcement and no sensitive output; trust boundaries and residual risks documented |
 | Consumer acceptance | owner agent installs/configures on its environment and tests selected backend, browser and read-only Alexa calls; separate from architecture gate |
 
-Implementation sequence after design review: config + generic credential port; shared auth/session and compatibility; CLI and MCP adapters; docs, QA, migration and README acceptance. Open separate reviewable PRs with dependency order. Keep Node 24.22.3 pin; no dependency change required for the architecture. #17 remains open until implementation acceptance; no automatic release. Exact SDK/Commander CI passed after experimental schema correction: [run 46534098396](https://github.com/fernando-s97/alexa-cli/actions/runs/46534098396), Linux 66/66, macOS 68/68, Windows 66/66 (200 test executions). Evidence is for the synthetic contract fixture and baseline regressions, not implementation of these proposed interfaces. Subsequent documentation-only commits do not change the tested code.
+Implementation sequence after design review: config + generic credential port; shared auth/session and compatibility; CLI and MCP adapters; docs, QA, migration and README acceptance. Open separate reviewable PRs with dependency order. Keep Node 24.22.3 pin; no dependency change required for the architecture. #17 remains open until implementation acceptance; no automatic release. Exact SDK/Commander CI passed after experimental schema correction: [run 46534098396](https://github.com/fernando-s97/alexa-cli/actions/runs/46534098396), Linux 66/66, macOS 68/68, Windows 66/66 (200 test executions). Evidence is for the synthetic contract fixture and baseline regressions, not implementation of these proposed interfaces. That run validates the superseded workaround. The owner-approved text-only error mapping has a revised fixture; await its own CI evidence.
