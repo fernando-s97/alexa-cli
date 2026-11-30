@@ -75,9 +75,9 @@ The credential provider accepts supplied registration; it is not a storage inter
 
 | Threat / boundary | Mitigation | Residual risk |
 | --- | --- | --- |
-| Secret disclosure through ordinary output | Structural credential field masking and known-value redaction | Arbitrary unknown secrets or fragmented diagnostics may escape heuristics |
+| Secret disclosure through ordinary output | Structural credential field masking and known-value redaction | Arbitrary unknown secrets or unrecognized diagnostics may escape heuristics |
 | Credential exposure through explicit login | Non-TTY export, protected consumer, no secret argv, loopback proxy | Consumer owns safe sink and external storage |
-| Arbitrary destination | Approved Amazon retail domains and website endpoint validation | Other upstream URL handling requires upstream review |
+| Arbitrary destination | Approved Amazon retail domains, both service endpoints and pinned transport destination validation | Future upstream behavior and real region compatibility require review |
 | Untrusted tool arguments | Strict canonical schema, fixed operation catalog, no shell interpolation | Opaque upstream JSON inputs have limited semantic validation |
 | Privilege escalation | Explicit known permission and exposure checked per invocation | Same-user code/credential access bypasses in-process enforcement |
 | Destructive/opaque operation | Conservative metadata, no automatic retry, full default policy explicitly documented | Host or consumer is responsible for additional approvals and isolation |
@@ -95,7 +95,7 @@ The credential provider accepts supplied registration; it is not a storage inter
 
 ## QA evidence and limitations
 
-Run lint, typecheck, tests and audit gates on the exact revision under review. No real Alexa credentials or destructive live operations are needed. Test catalog completeness, input validation, authorization, session reuse, protocol framing, structured output, secret sanitization, config precedence, and login cleanup. Do not label broad JSON schemas as fully specified upstream API response contracts. Platform-specific host configuration and real account behavior require separate environment-specific verification.
+See [QA and acceptance evidence](qa.md). Run lint, typecheck, tests and audit gates on the exact revision under review. No real Alexa credentials or destructive live operations are needed. Test catalog completeness, input validation, authorization, session reuse, protocol framing, structured output, secret sanitization, config precedence, and login cleanup. Do not label broad JSON schemas as fully specified upstream API response contracts. Platform-specific host configuration and real account behavior require separate environment-specific verification.
 
 ### Stable internal error codes
 

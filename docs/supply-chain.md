@@ -22,3 +22,7 @@ Pinned source tags and resolved commits:
 - [Commander v15.1.0](https://github.com/tj/commander.js/tree/a5a7dc084d4d2b7932e85ca049c5204e50a2c721)
 
 The annotated tags are unsigned in GitHub metadata; the repository manifests match the pinned versions, MIT license and dependency declarations, and declare no install lifecycle scripts. Targeted review of alexa-remote.js session preparation, stop, authentication, endpoint and HTTP request/retry branches; alexa-cookie.js login/proxy defaults and lib/proxy.js loopback binding; and Commander programmatic registration/dispatch showed two upstream concerns now guarded (second bearer endpoint and hidden 503/throttling retry). The source-equivalence script checks installed runtime JS files of these three packages against 12 exact Git blob hashes from the resolved commits. Its CI result must pass; this is a targeted equivalence check, not full transitive source or maintainer-account audit. Commander has an executable subcommand feature; our adapter only registers in-process actions and does not use that feature.
+
+## Implemented source-equivalence result
+
+[CI run 46457983888](https://github.com/fernando-s97/alexa-cli/actions/runs/46457983888) verified all 12 reviewed installed source blobs (3 alexa-remote2, 2 alexa-cookie2, 7 Commander), 265 registry signatures, 50 attestations and 265 CycloneDX components; npm audit reported zero vulnerabilities. These results are specific to the exact lockfile and run date. The remaining upstream and transitive code were not exhaustively audited.

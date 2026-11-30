@@ -20,7 +20,7 @@ A local, credential-provider-agnostic TypeScript application for managing Alexa 
 
 ## Requirements and installation
 
-- Node.js **22.12.0 or later**; use a currently supported LTS release. CI verifies Node.js 22.
+- Node.js **22.12.0 or later**; use a currently supported LTS release. CI includes Linux/Node 22 and compatibility checks for Linux/Node 24, macOS/Node 22 and Windows/Node 22; see the PR checks for the exact revision.
 - npm and Git for installation from this private source repository.
 - An Amazon account with Alexa resources and a means of provisioning registration data.
 
@@ -167,7 +167,7 @@ For ordinary CLI operations, Amazon page precedence is explicit flag, environmen
 
 The program sends Alexa operation inputs and authentication material to Amazon services as required by the integration. Operation results may contain private device, household, message, history, or account data. It does not provide a persistent data store or credential store. Ordinary outputs sanitize known secret values and recognized credential fields; explicit login output intentionally contains registration. Redaction is defense in depth, not a guarantee that arbitrary upstream data or arbitrary library diagnostics cannot contain sensitive values. Restrict access to the process, logs, and MCP host accordingly.
 
-Configured Amazon retail domains and returned website endpoint URLs are checked against an explicit domain allowlist. Other upstream service handling remains subject to the unofficial library's implementation. Both returned service endpoints and the pinned Alexa transport destination are validated. The application never accepts arbitrary remote HTTP paths as tools. The login proxy is loopback-only, subject to timeout and cleanup. No automatic refresh or resident push connection is enabled.
+Configured Amazon retail domains, both returned service endpoints, and the pinned Alexa transport destination are checked against an explicit domain allowlist. Other upstream service behavior remains subject to the unofficial library's implementation. The application never accepts arbitrary remote HTTP paths as tools. The login proxy is loopback-only, subject to timeout and cleanup. No automatic refresh or resident push connection is enabled.
 
 ## Architecture and development
 
@@ -199,6 +199,7 @@ Add an operation once to the registry, classify its capability and effects, defi
 
 ```sh
 npm ci --ignore-scripts
+node scripts/verify-upstream.mjs
 npm run lint
 npm run typecheck
 npm test
@@ -209,7 +210,7 @@ npm sbom --sbom-format=cyclonedx
 
 Tests use mocked Alexa interactions and an SDK MCP client; they do not require real credentials. Dependencies are pinned exactly, scripts are disabled on installation, and the CI actions are pinned by commit SHA. Dependency updates require review, particularly the unofficial Alexa integrations.
 
-The previous picomatch advisory warning was reassessed on 2026-11-30: the installed 2.3.2 and 4.0.7 versions contain the fixes for the two relevant March 2026 advisories; the subsequent advisory was withdrawn. The actual CI audit reported zero known vulnerabilities at that time. See [dependency evidence](docs/supply-chain.md). This is not a guarantee of safety; re-audit on dependency updates.
+The previous picomatch advisory warning was reassessed on 2026-11-30: the installed 2.3.2 and 4.0.7 versions contain the fixes for the two relevant March 2026 advisories; the subsequent advisory was withdrawn. The actual CI audit reported zero known vulnerabilities at that time. See [dependency evidence](docs/supply-chain.md) and [QA and acceptance evidence](docs/qa.md). This is not a guarantee of safety; re-audit on dependency updates.
 
 ## Migration and troubleshooting
 
