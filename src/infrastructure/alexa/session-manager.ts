@@ -26,13 +26,14 @@ export function createSessionManager(
   return {
     acquire() {
       if (pending) return pending;
-      const current = withTimeout(async () => {
+      const current = withTimeout(async signal => {
         const raw = await credentials.resolve();
+        signal.throwIfAborted();
         secrets = [...new Set([...secrets, ...registrationSecrets(raw)])];
         const resolved = resolveRegistration(raw);
         secrets = [...new Set([...secrets, ...resolved.secrets])];
         const endpoint = resolveEndpoint(flags, deps.env, resolved.registration);
-        return openSession(deps.createAlexaRemote, resolved.registration, endpoint.amazonPage, endpoint.acceptLanguage);
+        return openSession(deps.createAlexaRemote, resolved.registration, endpoint.amazonPage, endpoint.acceptLanguage, signal);
       }, timeoutMs, 'Session initialization timed out');
       pending = current;
       void current.catch(() => invalidate(current));

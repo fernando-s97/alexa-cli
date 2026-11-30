@@ -1,4 +1,4 @@
-import { CliError } from '../../shared/errors';
+import { CliError, OperationError } from '../../shared/errors';
 import type { RegistrationRecord } from './session';
 
 export const DEFAULT_AMAZON_PAGE = 'amazon.com.br';
@@ -46,10 +46,10 @@ export function resolveEndpoint(
   const amazonPage = flags.get('amazon-page') ?? env.ALEXA_AMAZON_PAGE ?? fromRegistration ?? DEFAULT_AMAZON_PAGE;
   const acceptLanguage = flags.get('accept-language') ?? env.ALEXA_ACCEPT_LANGUAGE ?? DEFAULT_ACCEPT_LANGUAGE;
   if (!amazonPage.trim() || !acceptLanguage.trim()) {
-    throw new CliError('Amazon page and accept language must be non-empty');
+    throw new OperationError('Amazon page and accept language must be non-empty', 'INVALID_CONFIG');
   }
   const page = amazonPage.trim().toLowerCase();
-  if (!isAmazonPage(page)) throw new CliError('Amazon page must be a supported Amazon domain');
+  if (!isAmazonPage(page)) throw new OperationError('Amazon page must be a supported Amazon domain', 'INVALID_CONFIG');
   return { amazonPage: page, acceptLanguage: acceptLanguage.trim() };
 }
 

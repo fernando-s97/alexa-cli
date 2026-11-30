@@ -53,7 +53,7 @@ test('shared executor invalidates an authenticated session after rejection witho
   assert.equal(opens, 1);
   harness.fake.handlers.set('getUsersMe', (_args, callback) => callback?.(new Error('401 Unauthorized')));
   const failure = await executor.execute('getUsersMe', {});
-  assert.deepEqual(failure, { ok: false, kind: 'authentication', message: 'Authentication expired or invalid' });
+  assert.deepEqual(failure, { ok: false, kind: 'authentication', code: 'AUTH_EXPIRED', message: 'Authentication expired or invalid' });
   assert.equal(opens, 1);
   assert.equal(harness.fake.calls.filter(call => call.name === 'getUsersMe').length, 1);
   assert.equal((await executor.execute('getDevices', {})).ok, true);
@@ -87,7 +87,7 @@ test('session initialization timeout returns an error instead of hanging or invo
   harness.fake.handlers.set('getEndpoints', () => undefined);
   const executor = createOperationExecutor(harness.deps, new Map(), undefined, { sessionTimeoutMs: 15 });
   const failure = await executor.execute('getDevices', {});
-  assert.deepEqual(failure, { ok: false, kind: 'operation', message: 'Session initialization timed out' });
+  assert.deepEqual(failure, { ok: false, kind: 'operation', code: 'TIMEOUT', message: 'Session initialization timed out' });
   assert.equal(harness.fake.calls.filter(call => call.name === 'getEndpoints').length, 1);
   assert.equal(harness.fake.calls.some(call => call.name === 'getDevices'), false);
 });
@@ -101,7 +101,7 @@ test('timed out mutation is not retried, and late completion does not change the
   const executor = createOperationExecutor(harness.deps, new Map(), undefined, { operationTimeoutMs: 15 });
   const failure = await executor.execute('deleteDevice', { serialOrName: 'Kitchen' });
   assert.deepEqual(failure, {
-    ok: false, kind: 'operation', message: 'Alexa operation timed out; its remote outcome may be unknown',
+    ok: false, kind: 'operation', code: 'TIMEOUT', message: 'Alexa operation timed out; its remote outcome may be unknown',
   });
   assert.equal(harness.fake.calls.filter(call => call.name === 'deleteDevice').length, 1);
   late?.(null, { deleted: true });
@@ -123,4 +123,33 @@ test('untrusted Alexa website endpoint is rejected before prepare or operation',
   }));
   assert.equal(await run(['getDevices'], harness.deps), 1);
   assert.equal(harness.fake.calls.some(call => call.name === 'prepare' || call.name === 'getDevices'), false);
+});
+
+test('a timed out asynchronous provider cannot open a session after it resolves', async () => {
+  const harness = createHarness();
+  let finish: ((value: string | undefined) => void) | undefined;
+  const executor = createOperationExecutor(harness.deps, new Map(), {
+    resolve: () => new Promise(resolve => { finish = resolve; }),
+  }, { sessionTimeoutMs: 15 });
+  const result = await executor.execute('getDevices', {});
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.code, 'TIMEOUT');
+  finish?.(registrationEnv().ALEXA_REGISTRATION);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(harness.fake.calls, []);
+});
+
+test('stable credential errors and invalid fields are distinguished', async () => {
+  for (const [raw, code] of [
+    [undefined, 'CREDENTIAL_MISSING'],
+    ['{', 'CREDENTIAL_INVALID'],
+    ['{"localCookie":123}', 'CREDENTIAL_INVALID'],
+  ] as const) {
+    const harness = createHarness();
+    const executor = createOperationExecutor(harness.deps, new Map(), { resolve: () => raw });
+    const result = await executor.execute('getDevices', {});
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, code);
+    assert.deepEqual(harness.fake.calls, []);
+  }
 });

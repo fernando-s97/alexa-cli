@@ -96,3 +96,7 @@ The credential provider accepts supplied registration; it is not a storage inter
 ## QA evidence and limitations
 
 Run lint, typecheck, tests and audit gates on the exact revision under review. No real Alexa credentials or destructive live operations are needed. Test catalog completeness, input validation, authorization, session reuse, protocol framing, structured output, secret sanitization, config precedence, and login cleanup. Do not label broad JSON schemas as fully specified upstream API response contracts. Platform-specific host configuration and real account behavior require separate environment-specific verification.
+
+### Stable internal error codes
+
+The shared execution boundary distinguishes INVALID_INPUT, UNKNOWN_OPERATION, FORBIDDEN, CREDENTIAL_MISSING, CREDENTIAL_INVALID, AUTH_EXPIRED, INVALID_CONFIG, TIMEOUT, OUTPUT_INVALID, UPSTREAM_ERROR and INTERNAL_ERROR. Legacy CLI exit codes and error text remain; MCP execution errors include an additive structured error with code and safe message (SDK-level validation errors remain protocol-defined). Local abort signals prevent late provider resolution from starting a new session and stop processing late callback responses; they cannot cancel arbitrary remote requests.

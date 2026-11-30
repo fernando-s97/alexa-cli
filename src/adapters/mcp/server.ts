@@ -32,7 +32,7 @@ export function createMcpServer(deps: Dependencies, policy?: AuthorizationPolicy
           structuredContent: { result: z.json().parse(JSON.parse(result.json)) },
         };
         const message = result.kind === 'authentication' ? LOGIN_AGAIN : result.message;
-        return { isError: true, content: [{ type: 'text' as const, text: message }] };
+        return { isError: true, content: [{ type: 'text' as const, text: message }], structuredContent: { error: { code: result.code, message } } };
       },
     );
   }

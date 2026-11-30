@@ -214,6 +214,7 @@ test('MCP policy denies a classified operation at invocation before session boot
     const denied = await client.callTool({ name: 'deleteDevice', arguments: { serialOrName: 'Kitchen' } });
     assert.equal(denied.isError, true);
     assert.match(textOf(denied), /Operation is not permitted/);
+    assert.deepEqual(denied.structuredContent, { error: { code: 'FORBIDDEN', message: 'Operation is not permitted' } });
     assert.deepEqual(harness.fake.calls, []);
     const allowed = await client.callTool({ name: 'getDevices', arguments: {} });
     assert.equal(allowed.isError, undefined);

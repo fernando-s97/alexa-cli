@@ -2,22 +2,33 @@ export const EXIT_OK = 0;
 export const EXIT_ERROR = 1;
 export const EXIT_AUTH = 2;
 
-export class CliError extends Error {
+export type ErrorCode =
+  | 'INVALID_INPUT' | 'UNKNOWN_OPERATION' | 'FORBIDDEN'
+  | 'CREDENTIAL_MISSING' | 'CREDENTIAL_INVALID' | 'AUTH_EXPIRED'
+  | 'INVALID_CONFIG' | 'TIMEOUT' | 'OUTPUT_INVALID' | 'UPSTREAM_ERROR' | 'INTERNAL_ERROR';
+
+export class OperationError extends Error {
+  constructor(message: string, readonly code: ErrorCode) {
+    super(message);
+    this.name = 'OperationError';
+  }
+}
+
+export class CliError extends OperationError {
   readonly exitCode: number;
 
-  constructor(message: string, exitCode: number = EXIT_ERROR) {
-    super(message);
+  constructor(message: string, exitCode: number = EXIT_ERROR, code: ErrorCode = 'INVALID_INPUT') {
+    super(message, code);
     this.name = 'CliError';
     this.exitCode = exitCode;
   }
 }
 
-export class AuthExpiredError extends Error {
-  readonly code = 'AUTH_EXPIRED';
+export class AuthExpiredError extends OperationError {
   readonly exitCode = EXIT_AUTH;
 
   constructor(message = 'Authentication expired or invalid') {
-    super(message);
+    super(message, 'AUTH_EXPIRED');
     this.name = 'AuthExpiredError';
   }
 }
@@ -39,7 +50,7 @@ export function errorText(err: unknown): string {
   if (err instanceof Error) return err.message || err.name;
   if (typeof err === 'string') return err;
   try {
-    return JSON.stringify(err);
+    return JSON.stringify(err) ?? 'Unknown error';
   } catch {
     return 'Unknown error';
   }
