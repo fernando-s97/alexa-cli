@@ -36,7 +36,7 @@ The npm lockfile pins the dependency tree; lifecycle scripts are disabled. Run c
 
 ## Authentication and credential provisioning
 
-Authentication to Amazon and authorization to execute local operations are separate concerns. The application accepts registration JSON through the **ALEXA_REGISTRATION** environment variable. The consumer owns credential storage, retrieval, provisioning, rotation, and revocation. Any external secret store or operating-system mechanism may supply this variable. The application has no credential-manager dependency, never writes registration to disk, and does not refresh credentials automatically.
+Authentication to Amazon and authorization to execute local operations are separate concerns. The application accepts registration JSON through the **ALEXA_REGISTRATION** environment variable. The consumer owns credential storage, retrieval, provisioning, rotation, and revocation. Any external secret store or operating-system mechanism may supply this variable. The application has no credential-manager dependency, never writes registration to disk, and does not refresh registration automatically. The upstream library can obtain short-lived bearer access tokens when required by Alexa APIs using the supplied registration.
 
 ### First-time login
 
@@ -111,7 +111,7 @@ Exit codes:
 | 2 | Authentication expired or invalid |
 | 1 | Any other error |
 
-Missing or malformed registration retains the legacy code 1. Branch on exit codes rather than error prose. Do not parse pretty output as newline-delimited JSON. Normal operations never prompt, launch a browser, or refresh registration. A session initialization and each operation have separate 30-second wait limits. A timeout does not prove the remote request was canceled; the effect may be unknown. Do not automatically retry non-idempotent operations.
+Missing or malformed registration retains the legacy code 1. Branch on exit codes rather than error prose. Do not parse pretty output as newline-delimited JSON. Normal operations never prompt, launch a browser, or refresh registration. A session initialization and each operation have separate 30-second wait limits. The pinned library's 503/throttling retry branch is disabled at the integration boundary. A timeout does not prove the remote request was canceled; the effect may be unknown. Do not automatically retry non-idempotent operations.
 
 ## MCP integration
 
@@ -167,7 +167,7 @@ For ordinary CLI operations, Amazon page precedence is explicit flag, environmen
 
 The program sends Alexa operation inputs and authentication material to Amazon services as required by the integration. Operation results may contain private device, household, message, history, or account data. It does not provide a persistent data store or credential store. Ordinary outputs sanitize known secret values and recognized credential fields; explicit login output intentionally contains registration. Redaction is defense in depth, not a guarantee that arbitrary upstream data or arbitrary library diagnostics cannot contain sensitive values. Restrict access to the process, logs, and MCP host accordingly.
 
-Configured Amazon retail domains and returned website endpoint URLs are checked against an explicit domain allowlist. Other upstream service handling remains subject to the unofficial library's implementation. The application never accepts arbitrary remote HTTP paths as tools. The login proxy is loopback-only, subject to timeout and cleanup. No automatic refresh or resident push connection is enabled.
+Configured Amazon retail domains and returned website endpoint URLs are checked against an explicit domain allowlist. Other upstream service handling remains subject to the unofficial library's implementation. Both returned service endpoints and the pinned Alexa transport destination are validated. The application never accepts arbitrary remote HTTP paths as tools. The login proxy is loopback-only, subject to timeout and cleanup. No automatic refresh or resident push connection is enabled.
 
 ## Architecture and development
 

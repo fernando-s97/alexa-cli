@@ -20,7 +20,9 @@ export function createSessionManager(
   let pending: Promise<AlexaSession> | undefined;
   let secrets: readonly string[] = registrationSecrets(deps.env.ALEXA_REGISTRATION);
   const invalidate = (session: Promise<AlexaSession>): void => {
-    if (pending === session) pending = undefined;
+    if (pending !== session) return;
+    pending = undefined;
+    void session.then(value => { try { value.stop?.(); } catch { /* cleanup is best-effort */ } }, () => undefined);
   };
 
   return {

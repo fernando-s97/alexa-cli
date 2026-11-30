@@ -83,3 +83,41 @@ function invoke(alexa: AlexaSession, name: string, args: unknown[]): Promise<unk
     });
   });
 }
+
+test('pinned upstream transport does not retry failed mutations or accept arbitrary hosts', async () => {
+  const restore = installNetworkGuard();
+  let mutationRequests = 0;
+  let unexpectedRequests = 0;
+  https.request = ((options: https.RequestOptions, callback?: (res: IncomingMessage) => void) => {
+    const host = typeof options.host === 'string' ? options.host : undefined;
+    const requestPath = typeof options.path === 'string' ? options.path : undefined;
+    if (host === 'attacker.invalid') unexpectedRequests++;
+    const isMutation = requestPath?.includes('/v1/alerts/alarms') ?? false;
+    if (isMutation) mutationRequests++;
+    const req = new EventEmitter() as ClientRequest;
+    req.write = (() => true) as ClientRequest['write'];
+    req.end = (() => {
+      const res = new EventEmitter() as IncomingMessage;
+      res.statusCode = isMutation ? 503 : 200;
+      res.headers = {};
+      queueMicrotask(() => {
+        callback?.(res);
+        if (!isMutation) res.emit('data', Buffer.from(JSON.stringify(responseFor(host, requestPath))));
+        res.emit('end');
+      });
+      return req;
+    }) as ClientRequest['end'];
+    return req;
+  }) as typeof https.request;
+  try {
+    const alexa = await openSession(() => new AlexaRemote() as unknown as AlexaSession, registration(), 'amazon.com.br', 'pt-BR');
+    await assert.rejects(invoke(alexa, 'createNotification', [
+      { trigger: { scheduledTime: '2026-01-01T00:00:00' }, extensions: [] },
+    ]));
+    assert.equal(mutationRequests, 1);
+    await assert.rejects(invoke(alexa, 'httpsGetCall', ['https://attacker.invalid/unsafe']), /supported Amazon host/);
+    assert.equal(unexpectedRequests, 0);
+  } finally {
+    restore();
+  }
+});

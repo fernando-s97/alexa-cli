@@ -15,6 +15,7 @@ export interface AlexaCookieApi {
 export interface AlexaSession {
   setCookie(cookie: unknown): void;
   initDeviceState(callback: (err?: Error | null) => void): void;
+  stop?(): void;
   baseUrl: string;
   lastAuthCheck: number | null;
   cookie?: string;

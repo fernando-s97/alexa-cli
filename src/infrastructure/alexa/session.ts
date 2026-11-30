@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { AuthExpiredError, OperationError, isAuthError } from '../../shared/errors';
 import type { AlexaSession } from './types';
 import { isAmazonPage, isAmazonServiceUrl } from './config';
+import { guardAlexaTransport } from './transport-guard';
 
 const load = createRequire(__filename);
 
@@ -101,6 +102,8 @@ export async function openSession(
   // A fresh check time keeps httpsGet from re-entering init(), which would refresh the token.
   alexa.lastAuthCheck = Date.now();
 
+  guardAlexaTransport(alexa, signal);
+
   const getEndpoints = alexa.getEndpoints;
   const prepare = alexa.prepare;
   if (typeof getEndpoints !== 'function' || typeof prepare !== 'function') {
@@ -128,17 +131,18 @@ export async function openSession(
           finish(new AuthExpiredError());
           return;
         }
-        const websiteApiUrl =
-          !err && endpoints && typeof endpoints === 'object' && 'websiteApiUrl' in endpoints
-            ? endpoints.websiteApiUrl
-            : undefined;
-        if (typeof websiteApiUrl === 'string' && websiteApiUrl.length > 0) {
-          if (!isAmazonServiceUrl(websiteApiUrl)) {
-            finish(new OperationError('Alexa returned an unsupported service endpoint', 'INVALID_CONFIG'));
-            return;
-          }
-          alexa.endpoints = endpoints;
-          alexa.baseUrl = new URL(websiteApiUrl).hostname;
+        const serviceEndpoints = !err && endpoints && typeof endpoints === 'object'
+          ? endpoints as Record<string, unknown> : undefined;
+        const websiteApiUrl = serviceEndpoints?.websiteApiUrl;
+        const alexaApiUrl = serviceEndpoints?.alexaApiUrl;
+        if ([websiteApiUrl, alexaApiUrl].some(url => url !== undefined &&
+          (typeof url !== 'string' || !isAmazonServiceUrl(url)))) {
+          finish(new OperationError('Alexa returned an unsupported service endpoint', 'INVALID_CONFIG'));
+          return;
+        }
+        if (serviceEndpoints) {
+          alexa.endpoints = serviceEndpoints;
+          if (typeof websiteApiUrl === 'string') alexa.baseUrl = new URL(websiteApiUrl).hostname;
         }
         try {
           prepare.call(alexa, () => finish());

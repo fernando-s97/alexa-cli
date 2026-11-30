@@ -18,12 +18,18 @@ export function isAmazonPage(value: string): boolean {
   return AMAZON_PAGES.has(value);
 }
 
+export function isAmazonHost(value: string): boolean {
+  const host = value.toLowerCase();
+  return [...AMAZON_PAGES, 'amazonalexa.com'].some(page => host === page || host.endsWith('.' + page))
+    && /^[a-z0-9.-]+$/.test(host);
+}
+
 export function isAmazonServiceUrl(value: string): boolean {
   try {
     const url = new URL(value);
     return url.protocol === 'https:' && !url.username && !url.password && !url.port
       && url.pathname === '/' && !url.search && !url.hash
-      && [...AMAZON_PAGES].some(page => url.hostname === page || url.hostname.endsWith('.' + page));
+      && isAmazonHost(url.hostname);
   } catch {
     return false;
   }

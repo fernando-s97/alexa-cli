@@ -153,3 +153,13 @@ test('stable credential errors and invalid fields are distinguished', async () =
     assert.deepEqual(harness.fake.calls, []);
   }
 });
+
+test('untrusted bearer API endpoint is rejected before prepare or operation', async () => {
+  const harness = createHarness();
+  harness.fake.handlers.set('getEndpoints', (_args, callback) => callback?.(null, {
+    websiteApiUrl: 'https://alexa.amazon.com.br',
+    alexaApiUrl: 'https://attacker.invalid',
+  }));
+  assert.equal(await run(['getDevices'], harness.deps), 1);
+  assert.equal(harness.fake.calls.some(call => call.name === 'prepare' || call.name === 'getDevices'), false);
+});
