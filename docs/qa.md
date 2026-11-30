@@ -13,7 +13,7 @@ Product specification: [issue #13](https://github.com/fernando-s97/alexa-cli/iss
 | 5 — Infrastructure | Vendor-agnostic environment provider, explicit login, session/gateway ports, single-flight, invalidation, timeouts, abort and no hidden retries | Remote cancel/rollback and complete upstream HTTP status fidelity unavailable |
 | 6 — CLI | Commander-generated commands/help, old names/flags, JSON/stderr and exit-code regression, pretty output, version | Review intentional input/domain/runtime changes |
 | 7 — MCP | SDK stdio, catalog parity, JSON text plus structured results/errors, conservative annotations, protocol framing and concurrency fixtures | Host-specific configuration and approval prompts require actual host verification |
-| 8 — QA / security | 60 tests on Linux/Node 22 and targeted real installed upstream transport fixture; CI security gates | Additional compatibility jobs check Linux/24, macOS/22, Windows/22; see latest PR run |
+| 8 — QA / security | 60 tests on Linux/Node 22 in historical runs and targeted real installed upstream transport fixture; CI security gates | Current CI pins Node 24.22.3 on Linux, macOS and Windows; check latest PR run |
 | 9 — Documentation | English README, ADR, generated reference, architecture/threat model, migration and rollback, supply-chain evidence | Owner approval and live migration verification before adoption; no release or merge performed |
 
 ## Acceptance scenarios
@@ -41,3 +41,7 @@ Reproduce from an exact checked-out revision: `npm ci --ignore-scripts`, `node s
 ## Release boundary
 
 The package remains private at 0.1.0; no publish/deployment/version bump is implied by the refactor. Follow the [migration and rollback guide](architecture.md#migration-and-rollback). A final review should consider Node minimum, stricter JSON object/array input, destination allowlists, wait limits and retry behavior, conservative output/effect schemas and full-access default. No real credentials or destructive live operations were used. Do not claim a complete independent security audit or remote cancellation. Real account/region/host behavior and consumer-controlled credential launchers require environment-specific acceptance.
+
+## Runtime policy follow-up
+
+Historical [run 46459097346](https://github.com/fernando-s97/alexa-cli/actions/runs/46459097346) passed 60 tests in all four jobs (Linux/22 and /24, macOS/22, Windows/22). Following owner feedback, only Node 24.22.3 is supported going forward. The version consistency test adds coverage for the exact .nvmrc pin, package engines, lockfile engines, current test process, npm engine-strict and CI setup. Historical multi-version results are retained as evidence, not a continuing support promise.

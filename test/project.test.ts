@@ -156,3 +156,20 @@ test('generated command reference is synchronized with the registry', () => {
   const normalizeEol = (value: string): string => value.replace(/\r\n/g, '\n');
   assert.equal(normalizeEol(generated.stdout), normalizeEol(fs.readFileSync(path.join(ROOT, 'docs/commands.md'), 'utf8')));
 });
+
+test('one exact Node runtime is shared by local development, npm and all CI jobs', () => {
+  const version = fs.readFileSync(path.join(ROOT, '.nvmrc'), 'utf8').trim();
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { engines: { node: string } };
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8')) as {
+    packages: Record<string, { engines?: { node?: string } }>;
+  };
+  assert.equal(pkg.engines.node, version);
+  assert.equal(lock.packages[''].engines?.node, version);
+  assert.equal(process.versions.node, version);
+  const npmrc = fs.readFileSync(path.join(ROOT, '.npmrc'), 'utf8');
+  assert.match(npmrc, /^engine-strict=true\s*$/m);
+  const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+  assert.equal((ci.match(/node-version-file: \.nvmrc/g) ?? []).length, 2);
+  assert.doesNotMatch(ci, /node-version:/);
+});

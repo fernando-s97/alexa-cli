@@ -20,7 +20,7 @@ A local, credential-provider-agnostic TypeScript application for managing Alexa 
 
 ## Requirements and installation
 
-- Node.js **22.12.0 or later**; use a currently supported LTS release. CI includes Linux/Node 22 and compatibility checks for Linux/Node 24, macOS/Node 22 and Windows/Node 22; see the PR checks for the exact revision.
+- Node.js **24.22.3 (LTS)**, the single supported runtime for local development and CI on Linux, macOS and Windows. The exact version is pinned in `.nvmrc` and package engines; npm rejects incompatible runtimes. With nvm, use `nvm install` and `nvm use` from the repository root.
 - npm and Git for installation from this private source repository.
 - An Amazon account with Alexa resources and a means of provisioning registration data.
 
@@ -223,6 +223,6 @@ The previous picomatch advisory warning was reassessed on 2026-11-30: the instal
 | Operation times out | Treat remote outcome as unknown; check device state before retrying |
 | MCP client cannot initialize | Confirm executable path, stdio transport, injected environment, and protocol-only stdout |
 
-Existing flat commands, option names, default JSON, exit codes and MCP tool names are retained. This refactor adds typed input checks, an output envelope for structured MCP clients, explicit authorization, wait limits and domain restrictions. Legacy CLI callers passing primitive JSON to object/array parameters must supply an object or array. Node 18 is no longer supported. See [migration and rollback notes](docs/architecture.md#migration-and-rollback) before upgrading automated consumers.
+Existing flat commands, option names, default JSON, exit codes and MCP tool names are retained. This refactor adds typed input checks, an output envelope for structured MCP clients, explicit authorization, wait limits and domain restrictions. Legacy CLI callers passing primitive JSON to object/array parameters must supply an object or array. The project standardizes on Node 24.22.3; other Node versions are not supported. See [migration and rollback notes](docs/architecture.md#migration-and-rollback) before upgrading automated consumers.
 
 No package publication or deployment is implied by this source repository.

@@ -87,7 +87,7 @@ The credential provider accepts supplied registration; it is not a storage inter
 ## Migration and rollback
 
 1. Retain the previous commit or release and lockfile; do not copy registration into a repository.
-2. Upgrade to supported Node.js 22.12+ and install with npm ci --ignore-scripts.
+2. Select the exact Node.js 24.22.3 runtime declared in .nvmrc and install with npm ci --ignore-scripts. Future runtime upgrades change .nvmrc and both package engine entries together.
 3. Validate help, command flags, JSON results, exit codes, MCP list/call, and externally provisioned registration against fixtures.
 4. Verify region selection, strict object/array parameter inputs, new 30-second wait limits and structured MCP envelope. Keep existing --format semantics; human output uses --output-format.
 5. If a regression occurs, stop MCP, revert the refactor commit(s) through a reviewed change, reinstall the previous exact lockfile and rebuild. Restart with existing externally provisioned credentials if still valid.

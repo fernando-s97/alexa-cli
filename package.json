@@ -13,7 +13,7 @@
     "test": "npm run build && node --test dist/test/*.test.js"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": "24.22.3"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
