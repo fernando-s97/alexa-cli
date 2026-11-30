@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import test from 'node:test';
 import { COMMANDS } from '../src/commands';
+import type { AuthorizationPolicy } from '../src/authorization';
 import { LOGIN_AGAIN, createMcpServer } from '../src/mcp';
 import type { Dependencies } from '../src/types';
 import { REFRESH_SENTINEL, createHarness, installNetworkGuard } from './helpers';
@@ -169,8 +170,8 @@ test('overlapping stdio tool calls keep every response on stdout', async () => {
   }
 });
 
-async function connect(deps: Dependencies): Promise<{ client: Client; close: () => Promise<void> }> {
-  const server = createMcpServer(deps);
+async function connect(deps: Dependencies, policy?: AuthorizationPolicy): Promise<{ client: Client; close: () => Promise<void> }> {
+  const server = createMcpServer(deps, policy);
   const client = new Client({ name: 'alexa-cli-test', version: '0.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
@@ -199,3 +200,21 @@ function textOf(result: unknown): string {
     .map((item) => (item && typeof item === 'object' && 'text' in item ? String(item.text) : ''))
     .join('');
 }
+
+test('MCP policy denies a classified operation at invocation before session bootstrap', async () => {
+  const harness = createHarness();
+  const policy: AuthorizationPolicy = {
+    allows: (permission) => permission !== 'devices:delete',
+  };
+  const { client, close } = await connect(harness.deps, policy);
+  try {
+    const denied = await client.callTool({ name: 'deleteDevice', arguments: { serialOrName: 'Kitchen' } });
+    assert.equal(denied.isError, true);
+    assert.match(textOf(denied), /Operation is not permitted/);
+    assert.deepEqual(harness.fake.calls, []);
+    const allowed = await client.callTool({ name: 'getDevices', arguments: {} });
+    assert.equal(allowed.isError, undefined);
+  } finally {
+    await close();
+  }
+});

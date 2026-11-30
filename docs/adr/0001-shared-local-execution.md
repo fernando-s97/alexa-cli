@@ -28,6 +28,36 @@ Centralize existing schema mapping and operation execution; reject malformed inp
 
 ## Deferred / acceptance gates
 
-The canonical operation registry, declarative permission matrix, full hexagonal separation, Commander/tRPC selection PoC and audit, operation/output schemas, timeouts, complete threat-model hardening, comprehensive QA and final README remain in issue #13. Existing upstream method catalog and callback metadata are retained for now. The existing redaction and stdout interception limitations remain; this increment is not a security sign-off.
+The full canonical operation registry, full hexagonal separation, Commander/tRPC selection PoC and audit, operation/output schemas, timeouts, complete threat-model hardening, comprehensive QA and final README remain in issue #13. Existing upstream method catalog and callback metadata are retained for now. The existing redaction and stdout interception limitations remain; this increment is not a security sign-off.
 
 Baseline static inspection completed; local registry access failed (EAI_AGAIN), so dependency install, lint, typecheck and test execution were not available. Do not mark baseline/PoC or QA complete until reproducible evidence exists.
+
+## Authorization increment
+
+All 117 existing operations are explicitly assigned to one of 23 known capability groups. The default grants every reviewed group to both adapters. Login is a separate bootstrap operation and is not a MCP tool. Unknown permission or missing policy/exposure metadata fails closed; restrictive policies can be injected by the trusted embedding code and are checked with validated input before any session calls. No role or privilege claims are accepted from tool arguments or CLI flags. This is an in-process policy boundary, not OS isolation. An authenticated local identity model and resource-level policy configuration are intentionally deferred; the policy API receives input and transport but does not assert identity.
+
+| Permission group | Human CLI | Script CLI | MCP |
+|---|---|---|---|
+| session:read | Allow | Allow | Allow |
+| devices:read | Allow | Allow | Allow |
+| devices:write | Allow | Allow | Allow |
+| devices:delete | Allow | Allow | Allow |
+| devices:command | Allow | Allow | Allow |
+| account:read | Allow | Allow | Allow |
+| history:read | Allow | Allow | Allow |
+| media:read | Allow | Allow | Allow |
+| media:write | Allow | Allow | Allow |
+| lists:read | Allow | Allow | Allow |
+| lists:write | Allow | Allow | Allow |
+| lists:delete | Allow | Allow | Allow |
+| notifications:read | Allow | Allow | Allow |
+| notifications:write | Allow | Allow | Allow |
+| notifications:delete | Allow | Allow | Allow |
+| routines:read | Allow | Allow | Allow |
+| routines:execute | Allow | Allow | Allow |
+| communications:read | Allow | Allow | Allow |
+| communications:write | Allow | Allow | Allow |
+| communications:delete | Allow | Allow | Allow |
+| smart-home:read | Allow | Allow | Allow |
+| smart-home:write | Allow | Allow | Allow |
+| smart-home:delete | Allow | Allow | Allow |

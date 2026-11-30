@@ -38,7 +38,7 @@ export async function invokeCommand(
     const callback = (...args: unknown[]): void => {
       if (settled) return;
       settled = true;
-      if (command.authentication) {
+      if (command.authCallback) {
         const authenticated = args[0];
         const err = args[1];
         if (authenticated === true && !err) resolve(true);

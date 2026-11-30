@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createOperationExecutor } from '../src/execution';
+import { defaultPolicy, isKnownPermission, type AuthorizationPolicy } from '../src/authorization';
+import { COMMANDS } from '../src/commands';
 import { run } from '../src/run';
 import { createHarness, installNetworkGuard, registrationEnv } from './helpers';
 
@@ -56,4 +58,26 @@ test('shared executor invalidates an authenticated session after rejection witho
   assert.equal(harness.fake.calls.filter(call => call.name === 'getUsersMe').length, 1);
   assert.equal((await executor.execute('getDevices', {})).ok, true);
   assert.equal(opens, 2);
+});
+
+test('all reviewed catalog operations have known permissions and equal default exposure', () => {
+  for (const operation of COMMANDS) {
+    assert.equal(operation.access.authentication, 'required', operation.name);
+    assert.equal(isKnownPermission(operation.access.permission), true, operation.name);
+    for (const transport of ['cli', 'mcp'] as const) {
+      assert.equal(operation.exposure[transport], true, operation.name);
+      assert.equal(defaultPolicy.allows(operation.access.permission, { transport }, {}), true, operation.name);
+    }
+  }
+});
+
+test('CLI policy denies a classified operation before resolving a session', async () => {
+  const harness = createHarness();
+  const policy: AuthorizationPolicy = {
+    allows: (permission) => permission !== 'devices:delete',
+  };
+  assert.equal(await run(['deleteDevice', '--serialOrName', 'Kitchen'], harness.deps, policy), 1);
+  assert.match(harness.stderr.text(), /Operation is not permitted/);
+  assert.deepEqual(harness.fake.calls, []);
+  assert.equal(await run(['getDevices'], harness.deps, policy), 0);
 });

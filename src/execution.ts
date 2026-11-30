@@ -1,4 +1,5 @@
 import { COMMAND_BY_NAME } from './commands';
+import { defaultPolicy, isKnownPermission, type AuthorizationPolicy, type Transport } from './authorization';
 import { resolveEndpoint } from './config';
 import { EnvironmentCredentialProvider, registrationSecrets, resolveRegistration, type CredentialProvider } from './credential-provider';
 import { AuthExpiredError, CliError, errorText, isAuthError } from './errors';
@@ -10,13 +11,18 @@ import type { AlexaSession, Dependencies } from './types';
 
 export type ExecutionResult =
   | { ok: true; json: string }
-  | { ok: false; kind: 'authentication' | 'operation'; message: string };
+  | { ok: false; kind: 'authentication' | 'operation' | 'forbidden'; message: string };
 
 export interface OperationExecutor {
   execute(name: string, input: Record<string, unknown>): Promise<ExecutionResult>;
 }
 
 type ExecutionDependencies = Pick<Dependencies, 'createAlexaRemote' | 'env'>;
+
+export interface ExecutionOptions {
+  transport?: Transport;
+  policy?: AuthorizationPolicy;
+}
 
 /**
  * One execution boundary for both transports. Each CLI invocation creates an
@@ -26,7 +32,10 @@ export function createOperationExecutor(
   deps: ExecutionDependencies,
   flags: ReadonlyMap<string, string> = new Map(),
   credentials: CredentialProvider = new EnvironmentCredentialProvider(deps.env),
+  options: ExecutionOptions = {},
 ): OperationExecutor {
+  const transport = options.transport ?? 'cli';
+  const policy = options.policy ?? defaultPolicy;
   let pending: Promise<AlexaSession> | undefined;
   let secrets: readonly string[] = registrationSecrets(deps.env.ALEXA_REGISTRATION);
 
@@ -56,6 +65,12 @@ export function createOperationExecutor(
         if (!command) throw new CliError('unknown command');
         // Never open a session for malformed input.
         const validated = validateInput(command, input);
+        if (!command.exposure?.[transport]
+          || command.access?.authentication !== 'required'
+          || !isKnownPermission(command.access.permission)
+          || !policy.allows(command.access.permission, { transport }, validated)) {
+          return { ok: false, kind: 'forbidden', message: 'Operation is not permitted' };
+        }
         active = getSession();
         const session = await active;
         const result = await invokeCommand(session, command, new Map(Object.entries(validated)));

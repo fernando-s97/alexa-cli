@@ -1,4 +1,5 @@
 import { parseArgv } from './argv';
+import type { AuthorizationPolicy } from './authorization';
 import { COMMAND_BY_NAME, commandHelp, rootHelp } from './commands';
 import { coerce } from './coerce';
 import { CliError, EXIT_AUTH, EXIT_ERROR, EXIT_OK, errorText } from './errors';
@@ -10,7 +11,7 @@ import type { Dependencies } from './types';
 const GLOBAL_FLAGS = new Set(['amazon-page', 'accept-language']);
 const LOGIN_FLAGS = new Set(['amazon-page', 'accept-language', 'timeout', 'proxy-port']);
 
-export async function run(argv: readonly string[], deps: Dependencies): Promise<number> {
+export async function run(argv: readonly string[], deps: Dependencies, policy?: AuthorizationPolicy): Promise<number> {
   const secrets = secretsFromEnv(deps.env);
   const say = (message: string): void => {
     deps.stderr.write(`${redact(message, secrets)}\n`);
@@ -42,7 +43,7 @@ export async function run(argv: readonly string[], deps: Dependencies): Promise<
     }
 
     const command = COMMAND_BY_NAME.get(parsed.command);
-    if (!command) throw new CliError(`unknown command ${parsed.command}`);
+    if (!command || !command.exposure.cli) throw new CliError(`unknown command ${parsed.command}`);
     if (parsed.help) {
       deps.stderr.write(commandHelp(command));
       return EXIT_OK;
@@ -54,7 +55,7 @@ export async function run(argv: readonly string[], deps: Dependencies): Promise<
       const raw = parsed.flags.get(item.name);
       if (raw !== undefined) input[item.name] = coerce(raw, item.type, item.name);
     }
-    const result = await createOperationExecutor(deps, parsed.flags).execute(command.name, input);
+    const result = await createOperationExecutor(deps, parsed.flags, undefined, { transport: 'cli', policy }).execute(command.name, input);
     if (!result.ok) {
       say(result.message);
       return result.kind === 'authentication' ? EXIT_AUTH : EXIT_ERROR;

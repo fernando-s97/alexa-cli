@@ -3,6 +3,7 @@ import { format } from 'util';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { COMMANDS, commandHelp } from './commands';
+import type { AuthorizationPolicy } from './authorization';
 import { createOperationExecutor } from './execution';
 import { inputShape } from './operation-schema';
 import { redact, secretsFromEnv } from './redact';
@@ -10,10 +11,11 @@ import type { Dependencies } from './types';
 
 export const LOGIN_AGAIN = 'Authentication expired or invalid. Run alexa-cli login again.';
 
-export function createMcpServer(deps: Dependencies): McpServer {
+export function createMcpServer(deps: Dependencies, policy?: AuthorizationPolicy): McpServer {
   const server = new McpServer({ name: 'alexa-cli', version: '0.1.0' });
-  const executor = createOperationExecutor(deps);
+  const executor = createOperationExecutor(deps, new Map(), undefined, { transport: 'mcp', policy });
   for (const command of COMMANDS) {
+    if (!command.exposure.mcp) continue;
     server.registerTool(
       command.name,
       {
