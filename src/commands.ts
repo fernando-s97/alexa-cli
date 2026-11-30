@@ -1,4 +1,5 @@
 import type { Permission, Transport } from './authorization';
+import { z } from 'zod';
 
 export type ParamType = 'text' | 'number' | 'boolean' | 'json' | 'jsonish' | 'value';
 
@@ -7,6 +8,7 @@ export interface CommandParam {
   type: ParamType;
   required: boolean;
   afterCallback?: boolean;
+  schema: z.ZodType;
 }
 
 export interface CommandSpec {
@@ -17,6 +19,39 @@ export interface CommandSpec {
   authCallback?: boolean;
   access: { authentication: 'required'; permission: Permission };
   exposure: Readonly<Record<Transport, boolean>>;
+  input: z.ZodObject<Record<string, z.ZodType>>;
+  output: typeof jsonOutput;
+  description: string;
+  effects: Readonly<{ readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }>;
+}
+
+// Output is deliberately broad: the unofficial upstream returns heterogeneous JSON.
+const jsonOutput = z.json();
+
+function schemaFor(type: ParamType): z.ZodType {
+  switch (type) {
+    case 'text':
+      return z.string();
+    case 'number':
+      return z.number();
+    case 'boolean':
+      return z.boolean();
+    case 'json':
+      return z.union([z.record(z.string(), z.json()), z.array(z.json())]);
+    case 'jsonish':
+      return z.union([z.string(), z.record(z.string(), z.json()), z.array(z.json())]);
+    case 'value':
+      return z.union([
+        z.string(),
+        z.number(),
+        z.boolean(),
+        z.null(),
+        z.record(z.string(), z.json()),
+        z.array(z.json()),
+      ]);
+    default:
+      return z.string();
+  }
 }
 
 function param(
@@ -25,7 +60,9 @@ function param(
   required: boolean,
   afterCallback = false,
 ): CommandParam {
-  return afterCallback ? { name, type, required, afterCallback } : { name, type, required };
+  const base = schemaFor(type);
+  const schema = required ? base : base.optional();
+  return afterCallback ? { name, type, required, afterCallback, schema } : { name, type, required, schema };
 }
 
 const text = (name: string, required = true) => param(name, 'text', required);
@@ -42,14 +79,24 @@ function cmd(
   params: CommandParam[] = [],
   extras?: { sync?: boolean; authCallback?: boolean },
 ): CommandSpec {
+  const readOnly = permission.endsWith(':read');
   return {
     name,
     params,
+    input: z.strictObject(Object.fromEntries(params.map(item => [item.name, item.schema]))),
+    output: jsonOutput,
+    description: describeOperation(name),
+    effects: { readOnlyHint: readOnly, destructiveHint: !readOnly, idempotentHint: readOnly, openWorldHint: true },
     sync: extras?.sync,
     authCallback: extras?.authCallback,
     access: { authentication: 'required', permission },
     exposure: { cli: true, mcp: true },
   };
+}
+
+function describeOperation(name: string): string {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+  return words.charAt(0).toUpperCase() + words.slice(1) + '.';
 }
 
 export const COMMANDS: CommandSpec[] = [
@@ -205,6 +252,7 @@ export const COMMANDS: CommandSpec[] = [
 export const COMMAND_BY_NAME: ReadonlyMap<string, CommandSpec> = new Map(
   COMMANDS.map((command) => [command.name, command]),
 );
+if (COMMAND_BY_NAME.size !== COMMANDS.length) throw new Error('Duplicate operation ID');
 
 export function commandHelp(command: CommandSpec): string {
   const lines = [`Usage: alexa-cli ${command.name} [options]`, ''];

@@ -1,5 +1,6 @@
 import { Writable } from 'stream';
 import { format } from 'util';
+import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { COMMANDS, commandHelp } from './commands';
@@ -9,7 +10,7 @@ import { inputShape } from './operation-schema';
 import { redact, secretsFromEnv } from './redact';
 import type { Dependencies } from './types';
 
-export const LOGIN_AGAIN = 'Authentication expired or invalid. Run alexa-cli login again.';
+export const LOGIN_AGAIN = 'Authentication expired or invalid. Run alexa-cli login again, provision the new registration externally, and restart the MCP server.';
 
 export function createMcpServer(deps: Dependencies, policy?: AuthorizationPolicy): McpServer {
   const server = new McpServer({ name: 'alexa-cli', version: '0.1.0' });
@@ -19,12 +20,17 @@ export function createMcpServer(deps: Dependencies, policy?: AuthorizationPolicy
     server.registerTool(
       command.name,
       {
-        description: commandHelp(command).trim(),
+        description: command.description + '\n' + commandHelp(command).trim(),
         inputSchema: inputShape(command),
+        outputSchema: { result: command.output },
+        annotations: command.effects,
       },
       async (args: Record<string, unknown>) => {
         const result = await executor.execute(command.name, args);
-        if (result.ok) return { content: [{ type: 'text' as const, text: result.json }] };
+        if (result.ok) return {
+          content: [{ type: 'text' as const, text: result.json }],
+          structuredContent: { result: z.json().parse(JSON.parse(result.json)) },
+        };
         const message = result.kind === 'authentication' ? LOGIN_AGAIN : result.message;
         return { isError: true, content: [{ type: 'text' as const, text: message }] };
       },

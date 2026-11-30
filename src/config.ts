@@ -5,6 +5,30 @@ export const DEFAULT_AMAZON_PAGE = 'amazon.com.br';
 export const DEFAULT_ACCEPT_LANGUAGE = 'pt-BR';
 export const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 
+// Explicit Amazon retail domains; never accept a caller-selected arbitrary host.
+const AMAZON_PAGES = new Set([
+  'amazon.com', 'amazon.com.br', 'amazon.ca', 'amazon.com.mx', 'amazon.co.uk',
+  'amazon.de', 'amazon.fr', 'amazon.it', 'amazon.es', 'amazon.nl', 'amazon.se',
+  'amazon.pl', 'amazon.com.be', 'amazon.ie', 'amazon.in', 'amazon.co.jp',
+  'amazon.com.au', 'amazon.sg', 'amazon.ae', 'amazon.sa', 'amazon.com.tr',
+  'amazon.eg', 'amazon.cn', 'amazon.co.za',
+]);
+
+export function isAmazonPage(value: string): boolean {
+  return AMAZON_PAGES.has(value);
+}
+
+export function isAmazonServiceUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port
+      && url.pathname === '/' && !url.search && !url.hash
+      && [...AMAZON_PAGES].some(page => url.hostname === page || url.hostname.endsWith('.' + page));
+  } catch {
+    return false;
+  }
+}
+
 export interface EndpointConfig {
   amazonPage: string;
   acceptLanguage: string;
@@ -24,7 +48,9 @@ export function resolveEndpoint(
   if (!amazonPage.trim() || !acceptLanguage.trim()) {
     throw new CliError('Amazon page and accept language must be non-empty');
   }
-  return { amazonPage: amazonPage.trim(), acceptLanguage: acceptLanguage.trim() };
+  const page = amazonPage.trim().toLowerCase();
+  if (!isAmazonPage(page)) throw new CliError('Amazon page must be a supported Amazon domain');
+  return { amazonPage: page, acceptLanguage: acceptLanguage.trim() };
 }
 
 export function resolveProxyPort(flags: ReadonlyMap<string, string>, env: NodeJS.ProcessEnv): number {

@@ -218,3 +218,23 @@ test('MCP policy denies a classified operation at invocation before session boot
     await close();
   }
 });
+
+test('MCP publishes output schema and conservative effects and returns structured result', async () => {
+  const harness = createHarness();
+  const { client, close } = await connect(harness.deps);
+  try {
+    const tools = (await client.listTools()).tools;
+    const read = tools.find(tool => tool.name === 'getDevices');
+    const write = tools.find(tool => tool.name === 'sendSequenceCommand');
+    assert.equal(read?.annotations?.readOnlyHint, true);
+    assert.equal(write?.annotations?.readOnlyHint, false);
+    assert.equal(write?.annotations?.destructiveHint, true);
+    assert.equal(write?.annotations?.idempotentHint, false);
+    assert.ok(read?.outputSchema);
+    const result = await client.callTool({ name: 'getDevices', arguments: {} });
+    assert.deepEqual(result.structuredContent, { result: { method: 'getDevices' } });
+    assert.deepEqual(JSON.parse(textOf(result)), { method: 'getDevices' });
+  } finally {
+    await close();
+  }
+});

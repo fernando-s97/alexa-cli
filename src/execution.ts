@@ -5,7 +5,7 @@ import { EnvironmentCredentialProvider, type CredentialProvider } from './creden
 import { AuthExpiredError, CliError, errorText, isAuthError } from './errors';
 import { createSessionManager, type SessionManager } from './session-manager';
 import { validateInput } from './operation-schema';
-import { redact } from './redact';
+import { redact, redactJson } from './redact';
 import type { AlexaSession, Dependencies } from './types';
 
 export type ExecutionResult =
@@ -61,12 +61,14 @@ export function createOperationExecutor(
         const result = await gateway.invoke(session, command, validated);
         let json: string;
         try {
-          json = JSON.stringify(result === undefined ? null : result);
-          if (typeof json !== 'string') throw new Error('not JSON');
+          const serialized = JSON.stringify(result === undefined ? null : result);
+          if (typeof serialized !== 'string') throw new Error('not JSON');
+          const safe = redactJson(JSON.parse(serialized), sessions.knownSecrets());
+          json = JSON.stringify(command.output.parse(safe));
         } catch {
           throw new CliError('result could not be encoded as JSON');
         }
-        return { ok: true, json: redact(json, sessions.knownSecrets()) };
+        return { ok: true, json };
       } catch (err) {
         if (err instanceof AuthExpiredError || isAuthError(err)) {
           // A late failure from an older session must not discard a newer one.

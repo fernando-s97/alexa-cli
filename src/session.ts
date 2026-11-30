@@ -2,6 +2,7 @@ import { createRequire } from 'module';
 import os from 'os';
 import { AuthExpiredError, CliError, isAuthError } from './errors';
 import type { AlexaSession } from './types';
+import { isAmazonPage, isAmazonServiceUrl } from './config';
 
 const load = createRequire(__filename);
 
@@ -56,6 +57,7 @@ export async function openSession(
   amazonPage: string,
   acceptLanguage: string,
 ): Promise<AlexaSession> {
+  if (!isAmazonPage(amazonPage)) throw new CliError('Amazon page must be a supported Amazon domain');
   const alexa = createAlexaRemote();
   const prepared = withCsrf(registration);
   alexa._options = {
@@ -119,6 +121,10 @@ export async function openSession(
             ? endpoints.websiteApiUrl
             : undefined;
         if (typeof websiteApiUrl === 'string' && websiteApiUrl.length > 0) {
+          if (!isAmazonServiceUrl(websiteApiUrl)) {
+            finish(new CliError('Alexa returned an unsupported service endpoint'));
+            return;
+          }
           alexa.endpoints = endpoints;
           alexa.baseUrl = websiteApiUrl.replace(/^https?:\/\//, '');
         }

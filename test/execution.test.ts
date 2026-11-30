@@ -108,3 +108,19 @@ test('timed out mutation is not retried, and late completion does not change the
   assert.equal((await executor.execute('getDevices', {})).ok, true);
   assert.equal(harness.fake.calls.filter(call => call.name === 'deleteDevice').length, 1);
 });
+
+test('untrusted Amazon page is rejected before constructing a session', async () => {
+  const harness = createHarness();
+  assert.equal(await run(['getDevices', '--amazon-page', 'amazon.com.attacker.invalid'], harness.deps), 1);
+  assert.deepEqual(harness.fake.calls, []);
+  assert.match(harness.stderr.text(), /supported Amazon domain/);
+});
+
+test('untrusted Alexa website endpoint is rejected before prepare or operation', async () => {
+  const harness = createHarness();
+  harness.fake.handlers.set('getEndpoints', (_args, callback) => callback?.(null, {
+    websiteApiUrl: 'https://amazon.com.attacker.invalid',
+  }));
+  assert.equal(await run(['getDevices'], harness.deps), 1);
+  assert.equal(harness.fake.calls.some(call => call.name === 'prepare' || call.name === 'getDevices'), false);
+});
