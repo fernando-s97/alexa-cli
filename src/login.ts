@@ -1,4 +1,4 @@
-import { resolveEndpoint, resolveLoginTimeout } from './config';
+import { resolveEndpoint, resolveLoginTimeout, resolveProxyPort } from './config';
 import { CliError, EXIT_ERROR, EXIT_OK } from './errors';
 import { collectSecrets, redact, secretsFromEnv } from './redact';
 import type { AlexaCookieApi } from './types';
@@ -17,6 +17,8 @@ export interface LoginInput {
   stderr: NodeJS.WritableStream;
   stdoutIsTTY: boolean;
   alexaCookie: AlexaCookieApi;
+  /** Stream silenced while the proxy runs. Defaults to process.stdout. */
+  processStdout?: NodeJS.WritableStream;
 }
 
 export async function login(input: LoginInput): Promise<number> {
@@ -32,6 +34,7 @@ export async function login(input: LoginInput): Promise<number> {
 
   const { amazonPage, acceptLanguage } = resolveEndpoint(input.flags, input.env);
   const timeoutMs = resolveLoginTimeout(input.flags, input.env);
+  const proxyPort = resolveProxyPort(input.flags, input.env);
   const options: Record<string, unknown> = {
     amazonPage,
     acceptLanguage,
@@ -40,17 +43,21 @@ export async function login(input: LoginInput): Promise<number> {
     setupProxy: true,
     proxyOwnIp: PROXY_BIND,
     proxyListenBind: PROXY_BIND,
-    proxyPort: 0,
+    proxyPort,
     proxyLogLevel: 'silent',
     deviceAppName: 'alexa-cli',
   };
 
   let settled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const processStdout = input.processStdout ?? process.stdout;
+  const stdoutWasProcess = input.stdout === processStdout;
+  const silenced = silenceStdout(processStdout);
   const onSignal = (): void => {
     if (settled) return;
     settled = true;
     if (timer) clearTimeout(timer);
+    silenced.restore();
     void stopProxy(input.alexaCookie).finally(() => {
       process.exit(EXIT_ERROR);
     });
@@ -91,7 +98,9 @@ export async function login(input: LoginInput): Promise<number> {
       }
     });
 
-    input.stdout.write(`${JSON.stringify(result)}\n`);
+    const line = `${JSON.stringify(result)}\n`;
+    if (stdoutWasProcess) silenced.writeOriginal(line);
+    else input.stdout.write(line);
     return EXIT_OK;
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Login failed';
@@ -101,8 +110,38 @@ export async function login(input: LoginInput): Promise<number> {
     if (timer) clearTimeout(timer);
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
+    silenced.restore();
     await stopProxy(input.alexaCookie);
   }
+}
+
+interface SilencedStdout {
+  restore: () => void;
+  writeOriginal: (chunk: string) => void;
+}
+
+function silenceStdout(target: NodeJS.WritableStream): SilencedStdout {
+  const original = target.write.bind(target) as typeof process.stdout.write;
+  let restored = false;
+  target.write = ((
+    _chunk: string | Uint8Array,
+    encoding?: BufferEncoding | ((error?: Error | null) => void),
+    callback?: (error?: Error | null) => void,
+  ) => {
+    const done = typeof encoding === 'function' ? encoding : callback;
+    if (done) done();
+    return true;
+  }) as typeof process.stdout.write;
+  return {
+    restore: () => {
+      if (restored) return;
+      restored = true;
+      target.write = original;
+    },
+    writeOriginal: (chunk: string) => {
+      original(chunk);
+    },
+  };
 }
 
 function stopProxy(cookie: AlexaCookieApi): Promise<void> {

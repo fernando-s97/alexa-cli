@@ -11,7 +11,13 @@ export const COOKIE_SENTINEL = 'local-cookie-sentinel-do-not-leak';
 export const CSRF_SENTINEL = 'csrf-sentinel-do-not-leak';
 export const PRIVATE_KEY_SENTINEL = 'private-key-sentinel-do-not-leak';
 
-export function installNetworkGuard(): void {
+export function installNetworkGuard(): () => void {
+  const originals = {
+    httpsRequest: https.request,
+    httpsGet: https.get,
+    httpRequest: http.request,
+    httpGet: http.get,
+  };
   const fail = (): never => {
     throw new Error('tests must not use the network');
   };
@@ -19,6 +25,12 @@ export function installNetworkGuard(): void {
   https.get = fail as typeof https.get;
   http.request = fail as typeof http.request;
   http.get = fail as typeof http.get;
+  return () => {
+    https.request = originals.httpsRequest;
+    https.get = originals.httpsGet;
+    http.request = originals.httpRequest;
+    http.get = originals.httpGet;
+  };
 }
 
 export function registration(extra: Record<string, unknown> = {}): Record<string, unknown> {
@@ -178,6 +190,7 @@ export function createHarness(options?: {
       stdout: stdout.stream,
       stderr: stderr.stream,
       stdoutIsTTY: options?.stdoutIsTTY ?? false,
+      processStdout: capture().stream,
     },
   };
 }

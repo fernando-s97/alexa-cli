@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'child_process';
 import fs from 'fs';
+import { createRequire } from 'module';
 import path from 'path';
 import test from 'node:test';
 import { installNetworkGuard, ROOT } from './helpers';
@@ -12,7 +13,8 @@ test('pins exact dependency versions and commits the lockfile', () => {
     dependencies: Record<string, string>;
     devDependencies: Record<string, string>;
   };
-  for (const section of [pkg.dependencies, pkg.devDependencies]) {
+  const overrides = (pkg as { overrides?: Record<string, string> }).overrides ?? {};
+  for (const section of [pkg.dependencies, pkg.devDependencies, overrides]) {
     for (const [name, version] of Object.entries(section)) {
       assert.equal(version.includes('^'), false, name);
       assert.equal(version.includes('~'), false, name);
@@ -22,6 +24,9 @@ test('pins exact dependency versions and commits the lockfile', () => {
   assert.equal(pkg.dependencies['alexa-remote2'], '8.1.1');
   assert.equal(pkg.dependencies['alexa-cookie2'], '5.0.6');
   assert.equal(pkg.dependencies.https, '1.0.0');
+  assert.equal(pkg.dependencies['@modelcontextprotocol/sdk'], '1.32.2');
+  assert.equal(pkg.dependencies.zod, '4.6.7');
+  assert.equal(overrides.cookie, '0.7.2');
 
   const lockPath = path.join(ROOT, 'package-lock.json');
   assert.equal(fs.existsSync(lockPath), true);
@@ -30,6 +35,15 @@ test('pins exact dependency versions and commits the lockfile', () => {
   assert.match(lock, /"node_modules\/alexa-cookie2"/);
   assert.match(lock, /"version": "8\.1\.1"/);
   assert.match(lock, /"version": "5\.0\.6"/);
+  assert.match(lock, /cookie-0\.7\.2\.tgz/);
+  assert.doesNotMatch(lock, /cookie-0\.6\.0\.tgz/);
+});
+
+test('the cookie override still parses cookie headers', () => {
+  const cookie = createRequire(__filename)('cookie') as { parse: (header: string) => Record<string, string> };
+  const parsed = cookie.parse('session-id=abc; csrf=def');
+  assert.equal(parsed['session-id'], 'abc');
+  assert.equal(parsed.csrf, 'def');
 });
 
 test('documents install, login, examples, and exit codes', () => {
@@ -37,7 +51,14 @@ test('documents install, login, examples, and exit codes', () => {
   assert.match(readme, /npm ci --ignore-scripts/);
   assert.match(readme, /alexa-cli login \| bws secret edit <secret-id> --value "\$\(cat\)"/);
   assert.match(readme, /bws run -- alexa-cli/);
+  assert.match(readme, /BWS_ACCESS_TOKEN/);
+  assert.match(readme, /--project-id/);
+  assert.match(readme, /Restart the server after a new login/);
+  assert.match(readme, /picomatch/);
   assert.match(readme, /any other secret store/i);
+  assert.match(readme, /--proxy-port/);
+  assert.match(readme, /ALEXA_PROXY_PORT/);
+  assert.match(readme, /str:20/);
   assert.match(readme, /amazon\.com\.br/);
   assert.match(readme, /pt-BR/);
   assert.match(readme, /speak/);
@@ -74,15 +95,16 @@ test('Dependabot upgrades alexa-remote2 and alexa-cookie2 in separate pull reque
   assert.match(config.slice(other), /exclude-patterns:[\s\S]*alexa-remote2[\s\S]*alexa-cookie2/);
 });
 
-test('source does not couple to a secret manager, MCP, or file writes', () => {
+test('source does not couple to a secret manager or file writes', () => {
   const files = fs
     .readdirSync(path.join(ROOT, 'src'))
     .filter((name) => name.endsWith('.ts') && !name.endsWith('.d.ts'));
   const source = files.map((name) => fs.readFileSync(path.join(ROOT, 'src', name), 'utf8')).join('\n');
   assert.doesNotMatch(source, /bitwarden|@bitwarden|keytar|aws-sdk|@aws-sdk|secret-manager|1password/i);
   assert.doesNotMatch(source, /writeFile|appendFile|createWriteStream/);
-  assert.doesNotMatch(source, /\bmcp\b|@modelcontextprotocol/i);
+  assert.doesNotMatch(source, /createServer|SSEServerTransport|StreamableHTTPServerTransport/);
   assert.equal(source.includes('.refreshAlexaCookie('), false);
+  assert.match(source, /StdioServerTransport/);
 });
 
 test('the executable help text does not touch the network', () => {
