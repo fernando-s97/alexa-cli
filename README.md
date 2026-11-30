@@ -69,7 +69,7 @@ node bin/alexa-cli.js --help
 node bin/alexa-cli.js --version
 ```
 
-The commands must succeed. Help lists available operations and the version command currently prints `0.1.0`. Help is intentionally written to stderr. No account or network connection to Amazon is needed for either command. Install dependencies requires npm registry access.
+The commands must succeed. Help lists available operations and the version command currently prints `0.1.0`. Help is intentionally written to stderr. No account or network connection to Amazon is needed for either command. Installing dependencies requires npm registry access.
 
 The direct `node bin/alexa-cli.js` invocation works without a global installation; use it throughout this walkthrough. If desired, run `npm link` from the repository root and then use `alexa-cli` instead. This is optional, requires a writable npm global prefix, and depends on its executable directory being on PATH. Do not use elevated privileges solely to create the link.
 
@@ -190,16 +190,18 @@ A script may explicitly initiate the login flow and consume its protected output
 
 Configure the chosen mechanism to inject the complete JSON document into the process environment as `ALEXA_REGISTRATION`. Do not paste actual secrets into the command history, command-line arguments, project configuration, source control, or examples. Environment variables are an input contract, not a secure vault: processes with sufficient local privileges may read them.
 
-Once the environment is provisioned:
+Once the environment is provisioned, run from the repository root:
 
 ```sh
-alexa-cli getDevices
-alexa-cli checkAuthentication
+node bin/alexa-cli.js getDevices
+node bin/alexa-cli.js checkAuthentication
 ```
 
 When authentication expires, repeat the explicit login and update your external credential storage. The normal command exits with code 2 when Amazon rejects registration.
 
 ## CLI usage
+
+The examples in this section use the optional linked executable. If you did not run npm link, replace alexa-cli with node bin/alexa-cli.js from the repository root (including in help and automation commands).
 
 ```sh
 alexa-cli --help
@@ -294,6 +296,7 @@ node -p "require('node:path').resolve('bin/alexa-cli.js')"
 
 macOS / Linux (illustrative paths):
 
+<!-- onboarding:mcp-posix -->
 ```json
 {
   "mcpServers": {
@@ -304,9 +307,11 @@ macOS / Linux (illustrative paths):
   }
 }
 ```
+<!-- /onboarding:mcp-posix -->
 
 Windows (illustrative paths; forward slashes avoid JSON backslash escaping):
 
+<!-- onboarding:mcp-windows -->
 ```json
 {
   "mcpServers": {
@@ -317,6 +322,7 @@ Windows (illustrative paths; forward slashes avoid JSON backslash escaping):
   }
 }
 ```
+<!-- /onboarding:mcp-windows -->
 
 4. Launch or restart the host from the provisioned shell if it supports terminal launching and environment inheritance. On Windows/macOS, starting an app from the Start menu, Finder, or an already-running instance does not guarantee it inherits the shell environment. For those hosts, configure their documented secure environment injection mechanism or a trusted external launcher. Host configuration and launch commands vary; do not store literal registration in a shared config. If a launcher is used, ensure it starts the pinned Node executable with the absolute entry point and forwards stdio unchanged.
 5. In the host, verify that the server connects and exposes tools such as getDevices and checkAuthentication. Invoke checkAuthentication and then getDevices with empty argument objects; expect true and a device result, respectively. Successful tool discovery alone does not prove authentication: sessions initialize lazily on invocation.
