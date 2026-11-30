@@ -62,7 +62,7 @@ test('invokes each library method with the same parameter names', async () => {
     const argv = [command.name];
     for (const item of command.params) argv.push(`--${item.name}`, sample(item.type));
     const code = await run(argv, harness.deps);
-    assert.equal(code, EXIT_OK, command.name);
+    assert.equal(code, EXIT_OK, command.name + ': ' + harness.stderr.text());
     const call = harness.fake.calls.find((entry) => entry.name === command.name);
     assert.ok(call, command.name);
     assert.deepEqual(
@@ -345,6 +345,19 @@ test('Commander help, version, invalid flags and pretty output have no unintende
   assert.equal(await run(['getMedia', '--serialOrName', '--amazon-page', 'amazon.com'], missing.deps), 1);
   assert.deepEqual(missing.fake.calls, []);
   const pretty = createHarness();
-  assert.equal(await run(['getDevices', '--format', 'pretty'], pretty.deps), 0);
+  assert.equal(await run(['getDevices', '--output-format', 'pretty'], pretty.deps), 0);
   assert.equal(pretty.stdout.text(), '{\n  "method": "getDevices"\n}\n');
+});
+
+test('the global output option does not shadow the Alexa clock format parameter', async () => {
+  const harness = createHarness();
+  assert.equal(await run(['setClockTimeFormatSetting', '--serialOrName', 'Kitchen', '--format', '24h', '--output-format', 'pretty'], harness.deps), 0);
+  assert.deepEqual(userArgs(harness.fake.calls.find(call => call.name === 'setClockTimeFormatSetting')?.args ?? []), ['Kitchen', '24h']);
+});
+
+test('missing command returns the legacy nonzero exit code without opening a session', async () => {
+  const harness = createHarness({ env: {} });
+  assert.equal(await run([], harness.deps), 1);
+  assert.match(harness.stderr.text(), /getDevices/);
+  assert.deepEqual(harness.fake.calls, []);
 });

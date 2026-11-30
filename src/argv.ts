@@ -45,11 +45,11 @@ export function parseArgv(argv: readonly string[]): ParsedArgv {
     .option('--amazon-page <page>', 'Amazon retail domain (default: amazon.com.br)')
     .option('--accept-language <tag>', 'Accept-Language tag (default: pt-BR)')
     .option('--json', 'Machine-readable JSON (default)')
-    .addOption(new Option('--format <format>', 'Output format').choices(['json', 'pretty']));
+    .addOption(new Option('--output-format <format>', 'Output format').choices(['json', 'pretty']));
 
   const collect = (command: Command, names: readonly string[]): void => {
     const global = program.opts();
-    const format = global.format === 'pretty' && !global.json ? 'pretty' : 'json';
+    const format = global.outputFormat === 'pretty' && !global.json ? 'pretty' : 'json';
     const flags = stringFlags({ ...global, ...command.opts() }, [...GLOBAL, ...names]);
     result = { command: command.name(), flags, help: false, format };
   };
@@ -82,7 +82,7 @@ export function parseArgv(argv: readonly string[]): ParsedArgv {
   } catch (err) {
     if (err instanceof CommanderError) {
       if (err.code === 'commander.helpDisplayed' || err.code === 'commander.help') {
-        return { ...result, help: true, helpText: output || program.helpInformation() };
+        return { ...result, help: err.exitCode === 0, helpText: output || program.helpInformation() };
       }
       if (err.code === 'commander.version') return { ...result, versionText: output };
       throw new CliError(errorOutput.trim() || err.message);
