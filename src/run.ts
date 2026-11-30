@@ -1,19 +1,17 @@
 import { parseArgv } from './argv';
 import { COMMAND_BY_NAME, commandHelp, rootHelp } from './commands';
 import { coerce } from './coerce';
-import { resolveEndpoint } from './config';
-import { AuthExpiredError, CliError, EXIT_AUTH, EXIT_ERROR, EXIT_OK, errorText, isAuthError } from './errors';
-import { invokeCommand } from './invoke';
+import { CliError, EXIT_AUTH, EXIT_ERROR, EXIT_OK, errorText } from './errors';
+import { createOperationExecutor } from './execution';
 import { login } from './login';
-import { collectSecrets, redact } from './redact';
-import { openSession, parseRegistration } from './session';
+import { redact, secretsFromEnv } from './redact';
 import type { Dependencies } from './types';
 
 const GLOBAL_FLAGS = new Set(['amazon-page', 'accept-language']);
 const LOGIN_FLAGS = new Set(['amazon-page', 'accept-language', 'timeout', 'proxy-port']);
 
 export async function run(argv: readonly string[], deps: Dependencies): Promise<number> {
-  let secrets: string[] = [];
+  const secrets = secretsFromEnv(deps.env);
   const say = (message: string): void => {
     deps.stderr.write(`${redact(message, secrets)}\n`);
   };
@@ -51,29 +49,19 @@ export async function run(argv: readonly string[], deps: Dependencies): Promise<
     }
 
     rejectUnknownFlags(parsed.flags, new Set([...GLOBAL_FLAGS, ...command.params.map((item) => item.name)]));
-    const registrationRaw = deps.env.ALEXA_REGISTRATION;
-    const registration = parseRegistration(registrationRaw);
-    secrets = collectSecrets(registration, registrationRaw);
-    const endpoint = resolveEndpoint(parsed.flags, deps.env, registration);
-    const alexa = await openSession(
-      deps.createAlexaRemote,
-      registration,
-      endpoint.amazonPage,
-      endpoint.acceptLanguage,
-    );
-    const values = new Map<string, unknown>();
+    const input: Record<string, unknown> = {};
     for (const item of command.params) {
       const raw = parsed.flags.get(item.name);
-      if (raw !== undefined) values.set(item.name, coerce(raw, item.type, item.name));
+      if (raw !== undefined) input[item.name] = coerce(raw, item.type, item.name);
     }
-    const result = await invokeCommand(alexa, command, values);
-    writeJson(deps.stdout, result, secrets);
+    const result = await createOperationExecutor(deps, parsed.flags).execute(command.name, input);
+    if (!result.ok) {
+      say(result.message);
+      return result.kind === 'authentication' ? EXIT_AUTH : EXIT_ERROR;
+    }
+    deps.stdout.write(`${result.json}\n`);
     return EXIT_OK;
   } catch (err) {
-    if (err instanceof AuthExpiredError || isAuthError(err)) {
-      say('Authentication expired or invalid');
-      return EXIT_AUTH;
-    }
     say(errorText(err));
     return err instanceof CliError ? err.exitCode : EXIT_ERROR;
   }
@@ -85,12 +73,3 @@ function rejectUnknownFlags(flags: ReadonlyMap<string, string>, allowed: Readonl
   }
 }
 
-function writeJson(stdout: NodeJS.WritableStream, value: unknown, secrets: readonly string[]): void {
-  let json: string;
-  try {
-    json = JSON.stringify(value === undefined ? null : value);
-  } catch {
-    throw new CliError('result could not be encoded as JSON');
-  }
-  stdout.write(`${redact(json, secrets)}\n`);
-}

@@ -6,7 +6,7 @@ import type { AlexaCookieApi } from './types';
 export const PROXY_BIND = '127.0.0.1';
 
 export const TTY_REFUSAL =
-  'Refusing to write registration data to a terminal. Pipe stdout, for example: alexa-cli login | bws secret edit <secret-id> --value "$(cat)"';
+  'Refusing to write registration data to a terminal. Route stdout to a protected credential consumer of your choice; never place registration data in command-line arguments.';
 
 const PROXY_READY = /Please open http:\/\//;
 
