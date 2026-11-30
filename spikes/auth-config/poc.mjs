@@ -1,3 +1,6 @@
+import process from 'node:process';
+import { Buffer } from 'node:buffer';
+import { setTimeout, clearTimeout } from 'node:timers';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdtemp, mkdir, writeFile, readFile, rename, rm } from 'node:fs/promises';
@@ -56,5 +59,5 @@ await test('SP-03/04/05: shared guard, stable discovery, failed write and expiry
 });
 await test('SP-07: loopback mock callback, per-attempt nonce and shutdown', async () => {
   const id=randomUUID(); let completed=false; const server=createServer((req,res)=>{if(req.url!==`/complete/${id}`){res.writeHead(403).end();return;}completed=true;res.writeHead(200).end('ok');});
-  await new Promise((r,j)=>{server.once('error',j);server.listen(0,'127.0.0.1',r);}); try { const addr=server.address();assert.equal(addr.address,'127.0.0.1');const base=`http://127.0.0.1:${addr.port}`;assert.equal((await fetch(base+'/complete/wrong')).status,403);assert.equal(completed,false);assert.equal((await fetch(base+'/complete/'+id)).status,200);assert.equal(completed,true); } finally { await new Promise((r,j)=>server.close(e=>e?j(e):r())); } assert.equal(server.listening,false);
+  await new Promise((r,j)=>{server.once('error',j);server.listen(0,'127.0.0.1',r);}); try { const addr=server.address();assert.equal(addr.address,'127.0.0.1');const base=`http://127.0.0.1:${addr.port}`;assert.equal((await globalThis.fetch(base+'/complete/wrong')).status,403);assert.equal(completed,false);assert.equal((await globalThis.fetch(base+'/complete/'+id)).status,200);assert.equal(completed,true); } finally { await new Promise((r,j)=>server.close(e=>e?j(e):r())); } assert.equal(server.listening,false);
 });
