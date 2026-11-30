@@ -22,14 +22,6 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-
-  dependency-evidence:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea528caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
       - name: Inspect candidate registry metadata and lock delta
         run: |
           npm view commander@15.1.0 version engines dependencies peerDependencies repository license dist.integrity dist.tarball scripts --json
