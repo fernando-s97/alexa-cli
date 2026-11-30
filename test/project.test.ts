@@ -152,5 +152,7 @@ test('generated command reference is synchronized with the registry', () => {
     timeout: 20000,
   });
   assert.equal(generated.status, 0, generated.stderr);
-  assert.equal(generated.stdout, fs.readFileSync(path.join(ROOT, 'docs/commands.md'), 'utf8'));
+  // Git may check out Markdown as CRLF on Windows; compare exact content after normalizing line endings only.
+  const normalizeEol = (value: string): string => value.replace(/\r\n/g, '\n');
+  assert.equal(normalizeEol(generated.stdout), normalizeEol(fs.readFileSync(path.join(ROOT, 'docs/commands.md'), 'utf8')));
 });
