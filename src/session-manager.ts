@@ -1,16 +1,12 @@
+import type { CredentialProvider, SessionManager } from './application/ports';
 import { resolveEndpoint } from './config';
-import { EnvironmentCredentialProvider, registrationSecrets, resolveRegistration, type CredentialProvider } from './credential-provider';
+import { EnvironmentCredentialProvider, registrationSecrets, resolveRegistration } from './credential-provider';
 import { openSession } from './session';
 import { withTimeout } from './timeout';
 import type { AlexaSession, Dependencies } from './types';
 
 export const DEFAULT_SESSION_TIMEOUT_MS = 30_000;
 
-export interface SessionManager {
-  acquire(): Promise<AlexaSession>;
-  invalidate(session: Promise<AlexaSession>): void;
-  knownSecrets(): readonly string[];
-}
 
 type SessionDependencies = Pick<Dependencies, 'createAlexaRemote' | 'env'>;
 
@@ -20,7 +16,7 @@ export function createSessionManager(
   flags: ReadonlyMap<string, string>,
   credentials: CredentialProvider = new EnvironmentCredentialProvider(deps.env),
   timeoutMs = DEFAULT_SESSION_TIMEOUT_MS,
-): SessionManager {
+): SessionManager<AlexaSession> {
   let pending: Promise<AlexaSession> | undefined;
   let secrets: readonly string[] = registrationSecrets(deps.env.ALEXA_REGISTRATION);
   const invalidate = (session: Promise<AlexaSession>): void => {
@@ -31,7 +27,7 @@ export function createSessionManager(
     acquire() {
       if (pending) return pending;
       const current = withTimeout(async () => {
-        const raw = credentials.resolve();
+        const raw = await credentials.resolve();
         secrets = [...new Set([...secrets, ...registrationSecrets(raw)])];
         const resolved = resolveRegistration(raw);
         secrets = [...new Set([...secrets, ...resolved.secrets])];

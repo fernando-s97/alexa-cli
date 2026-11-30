@@ -97,10 +97,8 @@ test('Dependabot upgrades alexa-remote2 and alexa-cookie2 in separate pull reque
 });
 
 test('source does not couple to a secret manager or file writes', () => {
-  const files = fs
-    .readdirSync(path.join(ROOT, 'src'))
-    .filter((name) => name.endsWith('.ts') && !name.endsWith('.d.ts'));
-  const source = files.map((name) => fs.readFileSync(path.join(ROOT, 'src', name), 'utf8')).join('\n');
+  const files = sourceFiles(path.join(ROOT, 'src'));
+  const source = files.map(name => fs.readFileSync(name, 'utf8')).join('\n');
   assert.doesNotMatch(source, /bitwarden|@bitwarden|keytar|aws-sdk|@aws-sdk|secret-manager|1password/i);
   assert.doesNotMatch(source, /writeFile|appendFile|createWriteStream/);
   assert.doesNotMatch(source, /createServer|SSEServerTransport|StreamableHTTPServerTransport/);
@@ -120,4 +118,22 @@ test('the executable help text does not touch the network', () => {
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /getDevices/);
   assert.match(result.stderr, /login/);
+});
+
+function sourceFiles(directory: string): string[] {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const full = path.join(directory, entry.name);
+    if (entry.isDirectory()) return sourceFiles(full);
+    return entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts') ? [full] : [];
+  });
+}
+
+test('application and security layers do not depend on transport or infrastructure', () => {
+  for (const layer of ['application', 'security', 'shared']) {
+    for (const file of sourceFiles(path.join(ROOT, 'src', layer))) {
+      const source = fs.readFileSync(file, 'utf8');
+      assert.doesNotMatch(source, /from\s+['"][^'"]*(?:infrastructure|adapters|bootstrap|alexa-remote2|alexa-cookie2|@modelcontextprotocol\/sdk|commander)[^'"]*['"]/, file);
+      assert.doesNotMatch(source, /process\.(?:env|stdout|stderr|exit)\b/, file);
+    }
+  }
 });

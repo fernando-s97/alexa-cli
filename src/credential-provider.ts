@@ -1,10 +1,7 @@
+import type { CredentialProvider } from './application/ports';
 import { collectSecrets } from './redact';
 import { parseRegistration, type RegistrationRecord } from './session';
 
-/** Input boundary only: storage, retrieval and persistence are owned by the caller. */
-export interface CredentialProvider {
-  resolve(): string | undefined;
-}
 
 export class EnvironmentCredentialProvider implements CredentialProvider {
   constructor(private readonly env: NodeJS.ProcessEnv) {}
