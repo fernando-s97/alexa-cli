@@ -186,11 +186,14 @@ async function connect(deps: Dependencies, policy?: AuthorizationPolicy): Promis
 }
 
 function messages(stdout: string): { id?: number }[] {
-  return stdout
+  // A pipe chunk can end in the middle of a JSON-RPC message. Only parse
+  // complete newline-delimited frames, and reject non-JSON complete frames.
+  const end = stdout.lastIndexOf('\n');
+  if (end < 0) return [];
+  return stdout.slice(0, end)
     .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.startsWith('{'))
-    .map((line) => JSON.parse(line) as { id?: number });
+    .filter(line => line.trim().length > 0)
+    .map(line => JSON.parse(line) as { id?: number });
 }
 
 function textOf(result: unknown): string {
