@@ -28,7 +28,7 @@ Centralize existing schema mapping and operation execution; reject malformed inp
 
 ## Deferred / acceptance gates
 
-The full canonical operation registry, full hexagonal separation, Commander/tRPC selection PoC and audit, operation/output schemas, timeouts, complete threat-model hardening, comprehensive QA and final README remain in issue #13. Existing upstream method catalog and callback metadata are retained for now. The existing redaction and stdout interception limitations remain; this increment is not a security sign-off.
+The full canonical operation registry, full hexagonal separation, Commander/tRPC selection PoC and audit, operation/output schemas, upstream cancellation and cleanup, complete threat-model hardening, comprehensive QA and final README remain in issue #13. Existing upstream method catalog and callback metadata are retained for now. The existing redaction and stdout interception limitations remain; this increment is not a security sign-off.
 
 Baseline static inspection completed; local registry access failed (EAI_AGAIN), so dependency install, lint, typecheck and test execution were not available. Do not mark baseline/PoC or QA complete until reproducible evidence exists.
 
@@ -61,3 +61,7 @@ All 117 existing operations are explicitly assigned to one of 23 known capabilit
 | smart-home:read | Allow | Allow | Allow |
 | smart-home:write | Allow | Allow | Allow |
 | smart-home:delete | Allow | Allow | Allow |
+
+## Session and gateway increment
+
+SessionManager owns lazy single-flight initialization and identity-based invalidation. AlexaGateway owns the existing upstream callback invocation and bounds operation waits. Both are injectable into the shared executor for tests. Session initialization and each operation have an independent 30-second default timeout. A timed-out mutation is not automatically retried, and late resolution cannot change the returned result. These limits bound waiting, not remote cancellation: the upstream library may still complete the request. Cleanup and concurrency policy beyond single-flight session initialization remain open; do not claim cancellation or exactly-once semantics.

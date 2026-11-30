@@ -81,3 +81,30 @@ test('CLI policy denies a classified operation before resolving a session', asyn
   assert.deepEqual(harness.fake.calls, []);
   assert.equal(await run(['getDevices'], harness.deps, policy), 0);
 });
+
+test('session initialization timeout returns an error instead of hanging or invoking the operation', async () => {
+  const harness = createHarness();
+  harness.fake.handlers.set('getEndpoints', () => undefined);
+  const executor = createOperationExecutor(harness.deps, new Map(), undefined, { sessionTimeoutMs: 15 });
+  const failure = await executor.execute('getDevices', {});
+  assert.deepEqual(failure, { ok: false, kind: 'operation', message: 'Session initialization timed out' });
+  assert.equal(harness.fake.calls.filter(call => call.name === 'getEndpoints').length, 1);
+  assert.equal(harness.fake.calls.some(call => call.name === 'getDevices'), false);
+});
+
+test('timed out mutation is not retried, and late completion does not change the result', async () => {
+  const harness = createHarness();
+  let late: ((...values: unknown[]) => void) | undefined;
+  harness.fake.handlers.set('deleteDevice', (_args, callback) => {
+    late = callback;
+  });
+  const executor = createOperationExecutor(harness.deps, new Map(), undefined, { operationTimeoutMs: 15 });
+  const failure = await executor.execute('deleteDevice', { serialOrName: 'Kitchen' });
+  assert.deepEqual(failure, {
+    ok: false, kind: 'operation', message: 'Alexa operation timed out; its remote outcome may be unknown',
+  });
+  assert.equal(harness.fake.calls.filter(call => call.name === 'deleteDevice').length, 1);
+  late?.(null, { deleted: true });
+  assert.equal((await executor.execute('getDevices', {})).ok, true);
+  assert.equal(harness.fake.calls.filter(call => call.name === 'deleteDevice').length, 1);
+});

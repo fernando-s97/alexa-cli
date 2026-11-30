@@ -30,7 +30,7 @@ Choose a fixed proxy port with `--proxy-port` or `ALEXA_PROXY_PORT` (the flag wi
 
 Value arguments such as `--value 20`, `--value true`, and `--value null` are coerced to a number, boolean, and null. Prefix the text with `str:` to force a literal string: `--value str:20`, `--value str:true`, `--value str:null`.
 
-When Amazon rejects the saved registration, the command exits with code 2. Run `login` again. There is no token refresh.
+When Amazon rejects the saved registration, the command exits with code 2. Run `login` again. There is no token refresh. Ordinary operation calls and session initialization each have a 30-second wait limit. A timed-out operation is not retried automatically: the remote outcome may be unknown.
 
 ## Examples
 

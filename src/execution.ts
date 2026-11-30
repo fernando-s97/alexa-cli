@@ -1,12 +1,11 @@
 import { COMMAND_BY_NAME } from './commands';
 import { defaultPolicy, isKnownPermission, type AuthorizationPolicy, type Transport } from './authorization';
-import { resolveEndpoint } from './config';
-import { EnvironmentCredentialProvider, registrationSecrets, resolveRegistration, type CredentialProvider } from './credential-provider';
+import { createAlexaGateway, type AlexaGateway } from './alexa-gateway';
+import { EnvironmentCredentialProvider, type CredentialProvider } from './credential-provider';
 import { AuthExpiredError, CliError, errorText, isAuthError } from './errors';
-import { invokeCommand } from './invoke';
+import { createSessionManager, type SessionManager } from './session-manager';
 import { validateInput } from './operation-schema';
 import { redact } from './redact';
-import { openSession } from './session';
 import type { AlexaSession, Dependencies } from './types';
 
 export type ExecutionResult =
@@ -22,6 +21,10 @@ type ExecutionDependencies = Pick<Dependencies, 'createAlexaRemote' | 'env'>;
 export interface ExecutionOptions {
   transport?: Transport;
   policy?: AuthorizationPolicy;
+  sessions?: SessionManager;
+  gateway?: AlexaGateway;
+  sessionTimeoutMs?: number;
+  operationTimeoutMs?: number;
 }
 
 /**
@@ -36,26 +39,8 @@ export function createOperationExecutor(
 ): OperationExecutor {
   const transport = options.transport ?? 'cli';
   const policy = options.policy ?? defaultPolicy;
-  let pending: Promise<AlexaSession> | undefined;
-  let secrets: readonly string[] = registrationSecrets(deps.env.ALEXA_REGISTRATION);
-
-  const getSession = (): Promise<AlexaSession> => {
-    if (pending) return pending;
-    // Promise.resolve().then also captures synchronous provider/parse errors.
-    const current = Promise.resolve().then(async () => {
-      const raw = credentials.resolve();
-      secrets = [...new Set([...secrets, ...registrationSecrets(raw)])];
-      const resolved = resolveRegistration(raw);
-      secrets = [...new Set([...secrets, ...resolved.secrets])];
-      const endpoint = resolveEndpoint(flags, deps.env, resolved.registration);
-      return openSession(deps.createAlexaRemote, resolved.registration, endpoint.amazonPage, endpoint.acceptLanguage);
-    });
-    pending = current;
-    void current.catch(() => {
-      if (pending === current) pending = undefined;
-    });
-    return current;
-  };
+  const sessions = options.sessions ?? createSessionManager(deps, flags, credentials, options.sessionTimeoutMs);
+  const gateway = options.gateway ?? createAlexaGateway(options.operationTimeoutMs);
 
   return {
     async execute(name, input) {
@@ -71,9 +56,9 @@ export function createOperationExecutor(
           || !policy.allows(command.access.permission, { transport }, validated)) {
           return { ok: false, kind: 'forbidden', message: 'Operation is not permitted' };
         }
-        active = getSession();
+        active = sessions.acquire();
         const session = await active;
-        const result = await invokeCommand(session, command, new Map(Object.entries(validated)));
+        const result = await gateway.invoke(session, command, validated);
         let json: string;
         try {
           json = JSON.stringify(result === undefined ? null : result);
@@ -81,14 +66,14 @@ export function createOperationExecutor(
         } catch {
           throw new CliError('result could not be encoded as JSON');
         }
-        return { ok: true, json: redact(json, secrets) };
+        return { ok: true, json: redact(json, sessions.knownSecrets()) };
       } catch (err) {
         if (err instanceof AuthExpiredError || isAuthError(err)) {
           // A late failure from an older session must not discard a newer one.
-          if (active && pending === active) pending = undefined;
+          if (active) sessions.invalidate(active);
           return { ok: false, kind: 'authentication', message: 'Authentication expired or invalid' };
         }
-        return { ok: false, kind: 'operation', message: redact(errorText(err), secrets) };
+        return { ok: false, kind: 'operation', message: redact(errorText(err), sessions.knownSecrets()) };
       }
     },
   };
