@@ -91,3 +91,7 @@ Commander parsing/text decoding and CLI output mapping live under adapters/cli. 
 ## tRPC decision (accepted after PoC)
 
 The isolated PoC in run [46455434877](https://github.com/fernando-s97/alexa-cli/actions/runs/46455434877) passed with validated input, permission/resource check, no side effects on denial, output schema and local createCallerFactory without a listener. It proves viability. **Do not adopt tRPC as a production dependency for the current scope.** The generic executor is already a small transport-neutral function; Commander and MCP still require registry-driven adapters, and adding tRPC would introduce an additional router/caller/error mapping without removing those responsibilities. Reconsider if the project develops a typed RPC client/server or substantially more middleware. Keep the PoC as evidence; do not install transient packages on every routine CI run. Commander, Zod and official MCP SDK are the runtime stack. CI passed 52 tests in that run, plus audit/signatures/SBOM. This is not a full upstream source audit.
+
+## Compatibility export cleanup
+
+The temporary internal root reexports have been removed after moving all tests to the actual layer modules. The public executable and CLI/MCP contracts are unchanged; the source tree now reflects the intended dependency boundaries.

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { EXIT_OK } from '../src/errors';
-import { run } from '../src/run';
-import type { AlexaCookieApi } from '../src/types';
+import { EXIT_OK } from '../src/shared/errors';
+import { run } from '../src/adapters/cli/run';
+import type { AlexaCookieApi } from '../src/infrastructure/alexa/types';
 import {
   COOKIE_SENTINEL,
   createHarness,

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createOperationExecutor } from '../src/execution';
-import { defaultPolicy, isKnownPermission, type AuthorizationPolicy } from '../src/authorization';
-import { COMMANDS } from '../src/commands';
-import { run } from '../src/run';
+import { createOperationExecutor } from '../src/bootstrap/execution';
+import { defaultPolicy, isKnownPermission, type AuthorizationPolicy } from '../src/security/authorization';
+import { COMMANDS } from '../src/application/operations/catalog';
+import { run } from '../src/adapters/cli/run';
 import { createHarness, installNetworkGuard, registrationEnv } from './helpers';
 
 installNetworkGuard();

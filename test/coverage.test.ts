@@ -3,8 +3,8 @@ import fs from 'fs';
 import path from 'path';
 import test from 'node:test';
 import AlexaRemote from 'alexa-remote2';
-import { METHOD_ALLOWLIST } from '../src/allowlist';
-import { COMMANDS } from '../src/commands';
+import { METHOD_ALLOWLIST } from '../src/infrastructure/alexa/allowlist';
+import { COMMANDS } from '../src/application/operations/catalog';
 import { installNetworkGuard, ROOT } from './helpers';
 
 installNetworkGuard();

@@ -1,4 +1,4 @@
-import type { AlexaSession } from '../src/types';
+import type { AlexaSession } from '../src/infrastructure/alexa/types';
 import { REFRESH_SENTINEL } from './helpers';
 
 const DELAYS: Record<string, number> = {

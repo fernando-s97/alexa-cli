@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { EXIT_ERROR, EXIT_OK } from '../src/errors';
-import { login, PROXY_BIND } from '../src/login';
-import { run } from '../src/run';
-import type { AlexaCookieApi } from '../src/types';
+import { EXIT_ERROR, EXIT_OK } from '../src/shared/errors';
+import { login, PROXY_BIND } from '../src/infrastructure/alexa/login';
+import { run } from '../src/adapters/cli/run';
+import type { AlexaCookieApi } from '../src/infrastructure/alexa/types';
 import { capture, createHarness, installNetworkGuard, REFRESH_SENTINEL, registrationEnv } from './helpers';
 
 installNetworkGuard();

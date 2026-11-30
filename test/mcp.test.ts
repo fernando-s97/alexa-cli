@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import test from 'node:test';
-import { COMMANDS } from '../src/commands';
-import type { AuthorizationPolicy } from '../src/authorization';
-import { LOGIN_AGAIN, createMcpServer } from '../src/mcp';
-import type { Dependencies } from '../src/types';
+import { COMMANDS } from '../src/application/operations/catalog';
+import type { AuthorizationPolicy } from '../src/security/authorization';
+import { LOGIN_AGAIN, createMcpServer } from '../src/adapters/mcp/server';
+import type { Dependencies } from '../src/infrastructure/alexa/types';
 import { REFRESH_SENTINEL, createHarness, installNetworkGuard } from './helpers';
 
 installNetworkGuard();
@@ -246,7 +246,7 @@ test('MCP publishes output schema and conservative effects and returns structure
 });
 
 test('every declared MCP operation executes with its canonical sample input and matches the CLI fixture', async () => {
-  const { run } = await import('../src/run');
+  const { run } = await import('../src/adapters/cli/run');
   const harness = createHarness();
   const { client, close } = await connect(harness.deps);
   const sample = {

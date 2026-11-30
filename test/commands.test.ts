@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { COMMANDS, type ParamType } from '../src/commands';
-import { EXIT_AUTH, EXIT_ERROR, EXIT_OK, isAuthError } from '../src/errors';
-import { run } from '../src/run';
+import { COMMANDS, type ParamType } from '../src/application/operations/catalog';
+import { EXIT_AUTH, EXIT_ERROR, EXIT_OK, isAuthError } from '../src/shared/errors';
+import { run } from '../src/adapters/cli/run';
 import {
   COOKIE_SENTINEL,
   createHarness,

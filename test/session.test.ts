@@ -4,8 +4,8 @@ import type { ClientRequest, IncomingMessage } from 'http';
 import https from 'https';
 import test from 'node:test';
 import AlexaRemote from 'alexa-remote2';
-import { openSession } from '../src/session';
-import type { AlexaSession } from '../src/types';
+import { openSession } from '../src/infrastructure/alexa/session';
+import type { AlexaSession } from '../src/infrastructure/alexa/types';
 import { installNetworkGuard, registration } from './helpers';
 
 const COMMS_ID = 'comms-123';
