@@ -137,3 +137,10 @@ test('application and security layers do not depend on transport or infrastructu
     }
   }
 });
+
+test('inbound adapters do not import the concrete Alexa invocation or session implementation', () => {
+  for (const file of sourceFiles(path.join(ROOT, 'src', 'adapters'))) {
+    const source = fs.readFileSync(file, 'utf8');
+    assert.doesNotMatch(source, /from\s+['"][^'"]*(?:alexa-remote2|alexa-cookie2|infrastructure\/alexa\/(?:gateway|session-manager|session|invoke))['"]/, file);
+  }
+});

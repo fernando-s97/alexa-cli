@@ -83,3 +83,7 @@ The Commander compatibility suite detected a global --format collision with setC
 ## Physical infrastructure relocation
 
 Concrete Alexa session, callback invocation, login, configuration, gateway, method exclusions and upstream types are under infrastructure/alexa. The environment provider is under infrastructure/credentials. Bootstrap owns the concrete dependency wiring. Root compatibility exports preserve existing internal imports during migration. No upstream implementation has been copied into the application layer.
+
+## Inbound adapter relocation
+
+Commander parsing/text decoding and CLI output mapping live under adapters/cli. The official SDK registration and stdio transport live under adapters/mcp. The executable remains a small entry point. Legacy internal reexports are temporary compatibility surfaces; runtime implementations are in their respective layers. QA exercises all declared MCP operations against the same fixture inputs and compares results and upstream arguments with CLI.

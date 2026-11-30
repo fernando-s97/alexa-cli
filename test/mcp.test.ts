@@ -241,3 +241,43 @@ test('MCP publishes output schema and conservative effects and returns structure
     await close();
   }
 });
+
+test('every declared MCP operation executes with its canonical sample input and matches the CLI fixture', async () => {
+  const { run } = await import('../src/run');
+  const harness = createHarness();
+  const { client, close } = await connect(harness.deps);
+  const sample = {
+    text: 'sample',
+    number: 3,
+    boolean: true,
+    json: { a: 1 },
+    jsonish: 'Kitchen',
+    value: 'Hello',
+  } as const;
+  try {
+    for (const operation of COMMANDS) {
+      const input = Object.fromEntries(operation.params.map(param => [param.name, sample[param.type]]));
+      const mcp = await client.callTool({ name: operation.name, arguments: input });
+      assert.equal(mcp.isError, undefined, operation.name + ': ' + textOf(mcp));
+      const cli = createHarness();
+      const argv = [operation.name, ...operation.params.flatMap(param => {
+        const value = sample[param.type];
+        return ['--' + param.name, typeof value === 'string' ? value : JSON.stringify(value)];
+      })];
+      assert.equal(await run(argv, cli.deps), 0, operation.name + ': ' + cli.stderr.text());
+      assert.deepEqual(JSON.parse(textOf(mcp)), JSON.parse(cli.stdout.text()), operation.name);
+      assert.deepEqual(mcp.structuredContent, { result: JSON.parse(cli.stdout.text()) }, operation.name);
+      const mcpCall = harness.fake.calls.find(call => call.name === operation.name);
+      const cliCall = cli.fake.calls.find(call => call.name === operation.name);
+      // Bootstrap may also call getEndpoints; compare the final matching call in that case.
+      const lastMcp = harness.fake.calls.filter(call => call.name === operation.name).at(-1) ?? mcpCall;
+      const lastCli = cli.fake.calls.filter(call => call.name === operation.name).at(-1) ?? cliCall;
+      assert.ok(lastMcp, operation.name);
+      assert.ok(lastCli, operation.name);
+      assert.deepEqual(lastMcp.args.filter(arg => typeof arg !== 'function'),
+        lastCli.args.filter(arg => typeof arg !== 'function'), operation.name);
+    }
+  } finally {
+    await close();
+  }
+});
