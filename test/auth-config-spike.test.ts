@@ -60,24 +60,17 @@ test('spike: pinned MCP SDK stable discovery, recoverable guard, explicit setup/
   server.registerTool('getDevices', {
     description: 'List devices. Requires valid authentication.',
     inputSchema: {},
-    // Structured errors must also satisfy the declared schema in the pinned SDK.
-    // The shared outcome contract enforces exactly one branch; optional fields
-    // are the portable object-schema representation for the SDK adapter.
-    outputSchema: {
-      result: z.object({ devices: z.number() }).optional(),
-      error: z.object({
-        code: z.enum(['CONFIGURATION_REQUIRED', 'AUTHENTICATION_REQUIRED', 'AUTHENTICATION_EXPIRED']),
-        recovery: z.object({ operation: z.enum(['setup', 'login']), retrySafe: z.boolean() }),
-      }).optional(),
-    },
+    // Keep the success schema strict; errors use MCP text content only.
+    outputSchema: { result: z.object({ devices: z.number() }) },
   }, () => {
     const result = core.execute();
     if (result.ok) return ok(result.result);
     const error = {
       code: result.code,
+      message: result.code === 'CONFIGURATION_REQUIRED' ? 'Configure the application with setup.' : 'Connect the Amazon account with login before retrying.',
       recovery: { operation: result.code === 'CONFIGURATION_REQUIRED' ? 'setup' : 'login', retrySafe: true },
     };
-    return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify(error) }], structuredContent: { error } };
+    return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify({ error }) }] };
   });
   const [ct, st] = InMemoryTransport.createLinkedPair();
   await server.connect(st);
@@ -87,24 +80,40 @@ test('spike: pinned MCP SDK stable discovery, recoverable guard, explicit setup/
     const initial = await list();
     assert.deepEqual(initial, ['cancel_login', 'getDevices', 'get_auth_status', 'login', 'setup'].sort());
     const call = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args });
-    const missing = await call('getDevices');
-    assert.equal(missing.isError, true);
-    assert.deepEqual(missing.structuredContent, { error: { code: 'CONFIGURATION_REQUIRED', recovery: { operation: 'setup', retrySafe: true } } });
+    const devicesTool = (await client.listTools()).tools.find(tool => tool.name === 'getDevices');
+    assert.ok(devicesTool?.outputSchema);
+    assert.deepEqual(devicesTool.outputSchema.required, ['result']);
+    const assertFailure = (result: Awaited<ReturnType<typeof call>>, code: FailureCode, operation: 'setup' | 'login') => {
+      assert.equal(result.isError, true);
+      assert.equal(result.structuredContent, undefined);
+      const content = result.content;
+      assert.ok(Array.isArray(content));
+      const block = content[0];
+      assert.ok(block?.type === 'text' && typeof block.text === 'string');
+      assert.deepEqual(JSON.parse(block.text), {
+        error: {
+          code,
+          message: code === 'CONFIGURATION_REQUIRED' ? 'Configure the application with setup.' : 'Connect the Amazon account with login before retrying.',
+          recovery: { operation, retrySafe: true },
+        },
+      });
+    };
+    assertFailure(await call('getDevices'), 'CONFIGURATION_REQUIRED', 'setup');
     assert.equal((await call('setup', {})).isError, true);
     assert.equal((await call('setup', { region: 'amazon.com.br' })).isError, undefined);
-    assert.equal((await call('getDevices')).isError, true);
+    assertFailure(await call('getDevices'), 'AUTHENTICATION_REQUIRED', 'login');
     assert.deepEqual((await call('login')).structuredContent, { result: { attemptId: 'fixture-attempt', url: 'http://127.0.0.1:4321/', state: 'pending' } });
     assert.deepEqual((await call('get_auth_status')).structuredContent, { result: { state: 'pending' } });
-    assert.equal((await call('getDevices')).isError, true);
+    assertFailure(await call('getDevices'), 'AUTHENTICATION_REQUIRED', 'login');
     await call('cancel_login');
     assert.deepEqual(core.counts(), { writes: 0, effects: 0 });
     await call('login');
     core.complete(); // simulated successful external browser + storage callback
-    assert.deepEqual((await call('getDevices')).structuredContent, { result: { devices: 2 } });
+    const success = await call('getDevices');
+    assert.notEqual(success.isError, true);
+    assert.deepEqual(success.structuredContent, { result: { devices: 2 } });
     core.expire();
-    const expired = await call('getDevices');
-    assert.equal(expired.isError, true);
-    assert.deepEqual(expired.structuredContent, { error: { code: 'AUTHENTICATION_EXPIRED', recovery: { operation: 'login', retrySafe: true } } });
+    assertFailure(await call('getDevices'), 'AUTHENTICATION_EXPIRED', 'login');
     assert.deepEqual(core.counts(), { writes: 1, effects: 1 });
     assert.deepEqual(await list(), initial);
   } finally {
