@@ -365,7 +365,7 @@ test('missing command returns the legacy nonzero exit code without opening a ses
 test('executable routes noisy upstream diagnostics away from JSON stdout and masks split secrets', async () => {
   const { spawnSync } = await import('node:child_process');
   const path = await import('node:path');
-  const { ROOT } = await import('./helpers');
+  const { ROOT } = await import('./helpers.js');
   const result = spawnSync(process.execPath, [
     '-r', path.join(ROOT, 'dist/test/fake-alexa-preload.js'),
     path.join(ROOT, 'bin/alexa-cli.js'), 'getDevices',

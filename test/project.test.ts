@@ -21,6 +21,7 @@ test('pins exact dependency versions and commits the lockfile', () => {
       assert.match(version, /^\d+\.\d+\.\d+/, name);
     }
   }
+  assert.match(pkg.devDependencies['@types/node'], /^24\./, 'Node typings must match the supported runtime major');
   assert.equal(pkg.dependencies['alexa-remote2'], '8.1.1');
   assert.equal(pkg.dependencies['alexa-cookie2'], '5.0.6');
   assert.equal(pkg.dependencies.https, '1.0.0');
@@ -94,6 +95,8 @@ test('Dependabot upgrades alexa-remote2 and alexa-cookie2 in separate pull reque
   assert.match(config.slice(remote, cookie), /patterns:\s*\n\s*- alexa-remote2/);
   assert.match(config.slice(cookie, other), /patterns:\s*\n\s*- alexa-cookie2/);
   assert.match(config.slice(other), /exclude-patterns:[\s\S]*alexa-remote2[\s\S]*alexa-cookie2/);
+  assert.match(config.slice(other), /exclude-patterns:[\s\S]*typescript[\s\S]*typescript-eslint[\s\S]*@types\/node/);
+  assert.match(config, /dependency-name: "@types\/node"[\s\S]*">=25\.0\.0"/);
 });
 
 test('source does not couple to a secret manager or file writes', () => {

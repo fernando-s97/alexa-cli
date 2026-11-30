@@ -92,7 +92,7 @@ test('an expired registration returns a login error and the server stays up', as
 test('overlapping stdio tool calls keep every response on stdout', async () => {
   const { spawn } = await import('child_process');
   const path = await import('path');
-  const { ROOT, registrationEnv } = await import('./helpers');
+  const { ROOT, registrationEnv } = await import('./helpers.js');
   const child = spawn(
     process.execPath,
     ['-r', path.join(ROOT, 'dist/test/fake-alexa-preload.js'), path.join(ROOT, 'bin/alexa-cli.js'), '--mcp'],
@@ -246,7 +246,7 @@ test('MCP publishes output schema and conservative effects and returns structure
 });
 
 test('every declared MCP operation executes with its canonical sample input and matches the CLI fixture', async () => {
-  const { run } = await import('../src/adapters/cli/run');
+  const { run } = await import('../src/adapters/cli/run.js');
   const harness = createHarness();
   const { client, close } = await connect(harness.deps);
   const sample = {
