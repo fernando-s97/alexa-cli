@@ -60,7 +60,16 @@ test('spike: pinned MCP SDK stable discovery, recoverable guard, explicit setup/
   server.registerTool('getDevices', {
     description: 'List devices. Requires valid authentication.',
     inputSchema: {},
-    outputSchema: { result: z.object({ devices: z.number() }) },
+    // Structured errors must also satisfy the declared schema in the pinned SDK.
+    // The shared outcome contract enforces exactly one branch; optional fields
+    // are the portable object-schema representation for the SDK adapter.
+    outputSchema: {
+      result: z.object({ devices: z.number() }).optional(),
+      error: z.object({
+        code: z.enum(['CONFIGURATION_REQUIRED', 'AUTHENTICATION_REQUIRED', 'AUTHENTICATION_EXPIRED']),
+        recovery: z.object({ operation: z.enum(['setup', 'login']), retrySafe: z.boolean() }),
+      }).optional(),
+    },
   }, () => {
     const result = core.execute();
     if (result.ok) return ok(result.result);
