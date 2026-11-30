@@ -79,3 +79,7 @@ GitHub Actions run [46454270609](https://github.com/fernando-s97/alexa-cli/actio
 Application operation catalog, schemas, generic executor and ports are now independent of the Alexa SDK and adapters. Security and shared errors are separate layers. The concrete session and gateway implementations satisfy application-owned generic ports; the composition factory wires dependencies. The provider supports asynchronous or synchronous delivery without requiring a vendor. Root reexports are transitional during physical relocation. A recursive architecture test checks prohibited imports and process globals in inner layers.
 
 The Commander compatibility suite detected a global --format collision with setClockTimeFormatSetting. Use --output-format for human presentation; preserve --format as the legacy operation argument. No-command invocation retains exit code 1.
+
+## Physical infrastructure relocation
+
+Concrete Alexa session, callback invocation, login, configuration, gateway, method exclusions and upstream types are under infrastructure/alexa. The environment provider is under infrastructure/credentials. Bootstrap owns the concrete dependency wiring. Root compatibility exports preserve existing internal imports during migration. No upstream implementation has been copied into the application layer.
