@@ -26,6 +26,7 @@ test('pins exact dependency versions and commits the lockfile', () => {
   assert.equal(pkg.dependencies.https, '1.0.0');
   assert.equal(pkg.dependencies['@modelcontextprotocol/sdk'], '1.32.2');
   assert.equal(pkg.dependencies.zod, '4.6.7');
+  assert.equal(pkg.dependencies.commander, '15.1.0');
   assert.equal(overrides.cookie, '0.7.2');
 
   const lockPath = path.join(ROOT, 'package-lock.json');

@@ -267,18 +267,3 @@ export function commandHelp(command: CommandSpec): string {
   return `${lines.join('\n')}\n`;
 }
 
-export function rootHelp(): string {
-  const names = ['login', ...COMMANDS.filter((command) => command.exposure.cli).map((command) => command.name)];
-  return [
-    'Usage: alexa-cli <command> [--param value]',
-    '       alexa-cli login',
-    '',
-    'Defaults: amazon.com.br and pt-BR.',
-    'Override with --amazon-page / ALEXA_AMAZON_PAGE and --accept-language / ALEXA_ACCEPT_LANGUAGE.',
-    'Registration data is read from ALEXA_REGISTRATION.',
-    '',
-    'Commands:',
-    ...names.map((name) => `  ${name}`),
-    '',
-  ].join('\n');
-}

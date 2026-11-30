@@ -22,20 +22,18 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - name: Inspect candidate registry metadata and lock delta
+      - name: Audit committed dependencies
         run: |
-          npm view commander@15.1.0 version engines dependencies peerDependencies repository license dist.integrity dist.tarball scripts --json
-          npm view @trpc/server@11.32.2 version engines dependencies peerDependencies repository license dist.integrity dist.tarball scripts --json
-          cp package-lock.json "$RUNNER_TEMP/original-lock.json"
-          npm install --package-lock-only --ignore-scripts --save-exact commander@15.1.0 @trpc/server@11.32.2
-          node -e 'const a=require(process.env.RUNNER_TEMP+"/original-lock.json").packages,b=require("./package-lock.json").packages; for(const k of new Set([...Object.keys(a),...Object.keys(b)])){if(JSON.stringify(a[k])!==JSON.stringify(b[k]))console.log(JSON.stringify({path:k,entry:b[k]??null}));}'
-          npm audit --json || true
-      - name: Audit current committed dependency tree
-        run: |
-          git restore package.json package-lock.json
-          npm ci --ignore-scripts
           npm ls picomatch
-          npm audit --json || true
-          npm audit signatures || true
+          npm audit --audit-level=high
+          npm audit signatures
           npm sbom --sbom-format=cyclonedx > "$RUNNER_TEMP/sbom.json"
           node -e 'const a=require(process.env.RUNNER_TEMP+"/sbom.json"); console.log("SBOM components:",a.components.length)'
+      - name: Evaluate isolated tRPC candidate
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p "$RUNNER_TEMP/trpc-poc"
+          npm install --prefix "$RUNNER_TEMP/trpc-poc" --ignore-scripts --save-exact @trpc/server@11.32.2 zod@4.6.7 typescript@5.9.3
+          (cd "$RUNNER_TEMP/trpc-poc" && npm audit --audit-level=high && npm audit signatures)
+          cp scripts/trpc-poc.mjs "$RUNNER_TEMP/trpc-poc/"
+          node "$RUNNER_TEMP/trpc-poc/trpc-poc.mjs"
