@@ -45,3 +45,7 @@ The package remains private at 0.1.0; no publish/deployment/version bump is impl
 ## Runtime policy follow-up
 
 Historical [run 46459097346](https://github.com/fernando-s97/alexa-cli/actions/runs/46459097346) passed 60 tests in all four jobs (Linux/22 and /24, macOS/22, Windows/22). Following owner feedback, only Node 24.22.3 is supported going forward. The version consistency test adds coverage for the exact .nvmrc pin, package engines, lockfile engines, current test process, npm engine-strict and CI setup. Historical multi-version results are retained as evidence, not a continuing support promise.
+
+## Onboarding follow-up
+
+The README now includes a clean-machine walkthrough, exact runtime selection, direct executable smoke checks, temporary protected Bash/Zsh and PowerShell registration capture, read-only automation, absolute-path MCP templates, troubleshooting, update and removal. The onboarding test extracts the actual documented shell blocks and invokes the built CLI with test-only preloaded fixtures, exercising successful and failed login without real network calls. CI exercises Bash on Linux, Bash/Zsh on macOS, and PowerShell on Windows. Real browser authentication, installation of Node itself on a clean user machine, and host-specific MCP environment injection remain manual acceptance steps; no real credentials are required for these tests.

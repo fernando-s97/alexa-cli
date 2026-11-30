@@ -6,6 +6,7 @@ A local, credential-provider-agnostic TypeScript application for managing Alexa 
 
 ## Contents
 
+- [Getting started](#getting-started)
 - [Requirements and installation](#requirements-and-installation)
 - [Authentication and credential provisioning](#authentication-and-credential-provisioning)
 - [CLI usage](#cli-usage)
@@ -17,6 +18,139 @@ A local, credential-provider-agnostic TypeScript application for managing Alexa 
 - [Architecture and development](#architecture-and-development)
 - [Testing and supply chain](#testing-and-supply-chain)
 - [Migration and troubleshooting](#migration-and-troubleshooting)
+- [Updating and uninstalling](#updating-and-uninstalling)
+
+## Getting started
+
+This walkthrough takes a new user from a clean machine to a read-only authenticated command, then to an MCP client. The project is installed from source, not from the public npm registry. You need Git, access to this private repository, an Amazon account with Alexa resources, a browser, and Node.js 24.22.3. No credentials are needed to build the project or run the automated tests.
+
+### Step 1 — Obtain the source
+
+Install Git using [the official Git downloads](https://git-scm.com/downloads). Authenticate to GitHub using your normal trusted Git credential mechanism; do not put access tokens into the clone URL. In a terminal:
+
+```sh
+git clone https://github.com/fernando-s97/alexa-cli.git
+cd alexa-cli
+```
+
+If you are reviewing an unmerged pull request, check out its head **before** installing dependencies. For example, to review PR #14:
+
+```sh
+git fetch origin pull/14/head
+git switch --detach FETCH_HEAD
+```
+
+For normal use after merge, stay on main. The detached checkout is intended for review; it does not modify main.
+
+### Step 2 — Install the exact Node runtime
+
+| Platform | Setup |
+| --- | --- |
+| macOS / Linux (Bash or Zsh) | With [nvm](https://github.com/nvm-sh/nvm) installed according to its instructions, run `nvm install` then `nvm use` in the cloned repository. Both read .nvmrc. Alternatively install the exact release from Node.js. |
+| Windows (PowerShell 7 recommended) | Use the Windows installer for your architecture from the [Node.js 24.22.3 release directory](https://nodejs.org/dist/v24.22.3/). Close and reopen the terminal after installation. If using a version manager, select 24.22.3 explicitly. |
+
+The [official Node.js release directory](https://nodejs.org/dist/v24.22.3/) also provides macOS and Linux builds; choose the correct OS and CPU architecture. Use the published checksums if installing a downloaded binary. The required version is fixed, not merely a minimum.
+
+```sh
+node --version
+npm --version
+```
+
+Expected Node output: `v24.22.3`. If different, correct your PATH or version manager before continuing. npm ships with Node; do not bypass engine checks.
+
+### Step 3 — Build and verify the installation
+
+From the repository root, on any supported OS:
+
+```sh
+npm ci --ignore-scripts
+npm run build
+node bin/alexa-cli.js --help
+node bin/alexa-cli.js --version
+```
+
+The commands must succeed. Help lists available operations and the version command currently prints `0.1.0`. Help is intentionally written to stderr. No account or network connection to Amazon is needed for either command. Install dependencies requires npm registry access.
+
+The direct `node bin/alexa-cli.js` invocation works without a global installation; use it throughout this walkthrough. If desired, run `npm link` from the repository root and then use `alexa-cli` instead. This is optional, requires a writable npm global prefix, and depends on its executable directory being on PATH. Do not use elevated privileges solely to create the link.
+
+### Step 4 — Sign in and execute the first read-only commands
+
+Choose a private terminal that is not being recorded or traced (disable shell tracing, e.g. `set +x`, before capture). The examples below hold registration temporarily in the current shell environment, not on disk. They do not require or select a particular secret manager. Environment variables are still sensitive; child processes inherit them and sufficiently privileged local processes may read them. Use a dedicated shell, not a shared session.
+
+The login process prints a loopback URL to stderr. Open that URL in a browser on the same machine, complete Amazon sign-in and any MFA, then return to the terminal. The default login timeout is five minutes; set a longer timeout on the login command if needed. The default Amazon page is amazon.com.br and language is pt-BR. For another account region, set the appropriate page and language consistently at login and operation time (see [configuration reference](#configuration-reference)).
+
+**macOS / Linux — Bash or Zsh**
+
+<!-- onboarding:posix -->
+```bash
+unset ALEXA_REGISTRATION
+if registration="$(node bin/alexa-cli.js login)" && [ -n "$registration" ]; then
+  export ALEXA_REGISTRATION="$registration"
+  unset registration
+  if node bin/alexa-cli.js checkAuthentication; then
+    node bin/alexa-cli.js getDevices
+  fi
+else
+  unset registration ALEXA_REGISTRATION
+  printf '%s\n' 'Login failed; retry before continuing.' >&2
+fi
+```
+<!-- /onboarding:posix -->
+
+**Windows — PowerShell 7**
+
+<!-- onboarding:powershell -->
+```powershell
+Remove-Item Env:ALEXA_REGISTRATION -ErrorAction SilentlyContinue
+$registration = & node bin/alexa-cli.js login
+$loginExit = $LASTEXITCODE
+if ($loginExit -eq 0 -and $registration) {
+    $env:ALEXA_REGISTRATION = $registration -join "`n"
+    Remove-Variable registration
+    & node bin/alexa-cli.js checkAuthentication
+    if ($LASTEXITCODE -eq 0) {
+        & node bin/alexa-cli.js getDevices
+    }
+} else {
+    Remove-Variable registration -ErrorAction SilentlyContinue
+    Remove-Item Env:ALEXA_REGISTRATION -ErrorAction SilentlyContinue
+    [Console]::Error.WriteLine('Login failed; retry before continuing.')
+}
+```
+<!-- /onboarding:powershell -->
+
+Run only the block for your shell. Capture is by shell assignment, not by passing the JSON as an external command argument. Do not run the bare login command in a terminal, echo the registration, use shell tracing, redirect to an unprotected file, or paste credentials into a command or chat. Failed login clears the temporary credential rather than silently using an older registration.
+
+Expected: authentication prints JSON `true`, and getDevices prints JSON representing the available devices. An empty account may have no devices; a nonzero exit indicates failure. No device mutation occurs. Results may contain private account/device data; do not publish them. See [troubleshooting](#migration-and-troubleshooting) if either operation fails.
+
+### Step 5 — Run further commands or connect MCP
+
+Keep this dedicated shell open to reuse its temporary environment. For example:
+
+```sh
+node bin/alexa-cli.js getDevices --output-format pretty
+node bin/alexa-cli.js getListsV2
+```
+
+For an agent, continue to [MCP setup with absolute paths](#configure-an-mcp-host-with-absolute-paths). Start the host with the registration environment already supplied, or arrange for a trusted launcher to supply it; an already running GUI application will not inherit changes made in this terminal.
+
+### Step 6 — End the temporary session
+
+When finished, shut down any MCP host/server you launched from this shell before clearing the environment. Clearing the parent environment does not revoke Amazon registration or erase credentials from already running children.
+
+Bash / Zsh:
+
+```bash
+unset ALEXA_REGISTRATION
+```
+
+PowerShell:
+
+```powershell
+Remove-Item Env:ALEXA_REGISTRATION -ErrorAction SilentlyContinue
+```
+
+Close the dedicated shell. For repeated use without a fresh login, use a protected external credential store or trusted launcher as described below. This project does not persist the registration itself.
 
 ## Requirements and installation
 
@@ -27,9 +161,8 @@ A local, credential-provider-agnostic TypeScript application for managing Alexa 
 ```sh
 npm ci --ignore-scripts
 npm run build
-npm link
-alexa-cli --help
-alexa-cli --version
+node bin/alexa-cli.js --help
+node bin/alexa-cli.js --version
 ```
 
 The npm lockfile pins the dependency tree; lifecycle scripts are disabled. Run commands from the repository root during development. The executable can also be invoked as `node bin/alexa-cli.js` after building.
@@ -42,7 +175,7 @@ Authentication to Amazon and authorization to execute local operations are separ
 
 The explicit `alexa-cli login` command starts a local browser authentication proxy bound to `127.0.0.1`. Open the URL printed on stderr and complete Amazon sign-in, including any MFA that Amazon requires. A successful login exports the registration JSON to stdout; the application refuses to export it directly to a terminal.
 
-**Select a protected credential consumer before launching login.** Route stdout directly to that consumer, which must accept registration through a protected input channel and persist it securely. No universal credential-store command is supplied because this depends on your environment. Do not use shell command substitution to pass the registration as a command-line argument. Do not run login when stdout is captured in logs or a shared terminal recording.
+**Select a protected credential consumer before launching login.** For temporary use, the [Getting started](#step-4--sign-in-and-execute-the-first-read-only-commands) examples capture the JSON in the shell without printing it. For persistent use, route stdout directly to a consumer that accepts registration through a protected input channel and persists it securely. No universal credential-store command is supplied because this depends on your environment. Do not use shell command substitution to pass the registration as a command-line argument. Do not run login when stdout is captured in logs or a shared terminal recording.
 
 A script may explicitly initiate the login flow and consume its protected output. Amazon sign-in may require human interaction; this is not a promise of unattended login. Ordinary CLI commands and MCP calls never start the login flow or refresh credentials automatically. A non-terminal output destination is necessary, but not sufficient, to keep exported credentials confidential.
 
@@ -111,13 +244,85 @@ Exit codes:
 | 2 | Authentication expired or invalid |
 | 1 | Any other error |
 
-Missing or malformed registration retains the legacy code 1. Branch on exit codes rather than error prose. Do not parse pretty output as newline-delimited JSON. Normal operations never prompt, launch a browser, or refresh registration. A session initialization and each operation have separate 30-second wait limits. The pinned library's 503/throttling retry branch is disabled at the integration boundary. A timeout does not prove the remote request was canceled; the effect may be unknown. Do not automatically retry non-idempotent operations.
+Missing or malformed registration retains the legacy code 1. Branch on exit codes rather than error prose. The following examples assume the repository root and a previously provisioned environment. Do not parse pretty output as newline-delimited JSON. Normal operations never prompt, launch a browser, or refresh registration. A session initialization and each operation have separate 30-second wait limits. The pinned library's 503/throttling retry branch is disabled at the integration boundary. A timeout does not prove the remote request was canceled; the effect may be unknown. Do not automatically retry non-idempotent operations.
+
+### Read-only automation examples
+
+Use an already provisioned environment; these scripts never initiate login. Bash / Zsh:
+
+```bash
+node bin/alexa-cli.js getDevices
+status=$?
+case "$status" in
+  0) ;; # stdout contains the JSON result
+  2) printf '%s\n' 'Authentication rejected; provision fresh registration.' >&2 ;;
+  *) printf '%s\n' 'Alexa operation failed.' >&2 ;;
+esac
+# In a standalone script, propagate the status with: exit "$status"
+```
+
+PowerShell:
+
+```powershell
+& node bin/alexa-cli.js getDevices
+$status = $LASTEXITCODE
+switch ($status) {
+    0 { }
+    2 { [Console]::Error.WriteLine('Authentication rejected; provision fresh registration.') }
+    default { [Console]::Error.WriteLine('Alexa operation failed.') }
+}
+# In a standalone script, propagate the status with: exit $status
+```
+
+Do not retry automatically after a timeout or ambiguous mutation outcome. An explicit bootstrap can be initiated by an automation script using the protected capture described above, but sign-in may require a person.
 
 ## MCP integration
 
 Run a local stdio server with `alexa-cli --mcp` (or `alexa-cli mcp`). It does not open an MCP network listener. Configure your host to provision `ALEXA_REGISTRATION` into the process environment, outside the tool input or model context.
 
-Illustrative host configuration (syntax and environment injection depend on the host):
+### Configure an MCP host with absolute paths
+
+1. Complete the build and the first read-only authenticated command above.
+2. From the repository root, run these commands in any supported shell. They print paths only, not registration:
+
+```sh
+node -p "process.execPath"
+node -p "require('node:path').resolve('bin/alexa-cli.js')"
+```
+
+3. In your MCP-capable host, add a **local stdio** server named alexa. For hosts with an mcpServers JSON configuration, use the following templates and replace both paths with the ones printed on your machine. Keep the exact Node runtime path, especially when using a version manager. Do not put credentials in this JSON.
+
+macOS / Linux (illustrative paths):
+
+```json
+{
+  "mcpServers": {
+    "alexa": {
+      "command": "/absolute/path/to/node",
+      "args": ["/absolute/path/to/alexa-cli/bin/alexa-cli.js", "--mcp"]
+    }
+  }
+}
+```
+
+Windows (illustrative paths; forward slashes avoid JSON backslash escaping):
+
+```json
+{
+  "mcpServers": {
+    "alexa": {
+      "command": "C:/Program Files/nodejs/node.exe",
+      "args": ["C:/Users/you/alexa-cli/bin/alexa-cli.js", "--mcp"]
+    }
+  }
+}
+```
+
+4. Launch or restart the host from the provisioned shell if it supports terminal launching and environment inheritance. On Windows/macOS, starting an app from the Start menu, Finder, or an already-running instance does not guarantee it inherits the shell environment. For those hosts, configure their documented secure environment injection mechanism or a trusted external launcher. Host configuration and launch commands vary; do not store literal registration in a shared config. If a launcher is used, ensure it starts the pinned Node executable with the absolute entry point and forwards stdio unchanged.
+5. In the host, verify that the server connects and exposes tools such as getDevices and checkAuthentication. Invoke checkAuthentication and then getDevices with empty argument objects; expect true and a device result, respectively. Successful tool discovery alone does not prove authentication: sessions initialize lazily on invocation.
+6. If no tools appear, check the host's server diagnostics, absolute paths, build, and stdio settings. If discovery works but calls fail, check the inherited credential environment and region. Restart the server after changing registration.
+
+For users who chose the optional npm link and whose host can resolve the executable on PATH, this shorter configuration is also possible (host-specific):
 
 ```json
 {
@@ -216,7 +421,14 @@ The previous picomatch advisory warning was reassessed on 2026-11-30: the instal
 
 | Symptom | Action |
 | --- | --- |
-| Missing / malformed ALEXA_REGISTRATION | Configure the external launcher to supply complete registration JSON |
+| Git clone returns 403 / 404 | Verify repository access and GitHub authentication; this repository is private |
+| node not found or unsupported version / EBADENGINE | Reopen the terminal, select Node 24.22.3, and check node --version; do not bypass engine-strict |
+| npm ci fails with registry/network error | Check network, npm registry and organizational proxy settings; do not disable TLS verification or lifecycle protections |
+| Cannot find dist/src/cli.js | Run npm ci --ignore-scripts and npm run build from the repository root |
+| alexa-cli not found or npm link permission error | Use node bin/alexa-cli.js directly from the repository root; npm link is optional |
+| Login refuses terminal output | Use the appropriate protected capture block in Getting started; do not pipe to a display/log |
+| Login proxy URL does not open / timeout | Open the printed loopback URL locally; verify the browser, proxy port and account region; adjust --timeout in milliseconds if necessary |
+| Missing / malformed ALEXA_REGISTRATION | Repeat the capture or configure the external launcher to supply complete registration JSON; never print the variable to debug it |
 | Authentication expired | Explicit login, external rotation, then restart the server or rerun the command |
 | Unknown command or flag | Use --help and the generated command reference |
 | Invalid Amazon page or returned service endpoint | Verify the supported region; do not bypass domain validation |
@@ -224,5 +436,21 @@ The previous picomatch advisory warning was reassessed on 2026-11-30: the instal
 | MCP client cannot initialize | Confirm executable path, stdio transport, injected environment, and protocol-only stdout |
 
 Existing flat commands, option names, default JSON, exit codes and MCP tool names are retained. This refactor adds typed input checks, an output envelope for structured MCP clients, explicit authorization, wait limits and domain restrictions. Legacy CLI callers passing primitive JSON to object/array parameters must supply an object or array. The project standardizes on Node 24.22.3; other Node versions are not supported. See [migration and rollback notes](docs/architecture.md#migration-and-rollback) before upgrading automated consumers.
+
+## Updating and uninstalling
+
+For a normal main checkout, stop running MCP processes first, then from the repository root run:
+
+```sh
+git pull --ff-only
+npm ci --ignore-scripts
+npm run build
+node bin/alexa-cli.js --version
+npm test
+```
+
+If reviewing a detached PR checkout, repeat the fetch and detached switch in Step 1 instead of git pull, then reinstall and rebuild. If .nvmrc changes, select the new exact version before npm ci. Review migration notes and rerun the first read-only check before using automated consumers. Restart the MCP host/server so it uses the rebuilt code and the intended registration.
+
+To uninstall, stop any MCP processes and remove their host configuration. If you opted into npm link, remove the global link with `npm unlink -g alexa-cli`. Delete the cloned directory if you no longer need it. Clear the environment in each shell and remove or revoke credentials through your own storage/account mechanisms if desired. Deleting the application alone does not revoke Amazon registration.
 
 No package publication or deployment is implied by this source repository.
