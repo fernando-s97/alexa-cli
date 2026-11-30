@@ -1,3 +1,4 @@
+import console from 'node:console';
 import assert from 'node:assert/strict';
 import { initTRPC, TRPCError } from '@trpc/server';
 import { z } from 'zod';
