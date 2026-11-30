@@ -87,3 +87,7 @@ Concrete Alexa session, callback invocation, login, configuration, gateway, meth
 ## Inbound adapter relocation
 
 Commander parsing/text decoding and CLI output mapping live under adapters/cli. The official SDK registration and stdio transport live under adapters/mcp. The executable remains a small entry point. Legacy internal reexports are temporary compatibility surfaces; runtime implementations are in their respective layers. QA exercises all declared MCP operations against the same fixture inputs and compares results and upstream arguments with CLI.
+
+## tRPC decision (accepted after PoC)
+
+The isolated PoC in run [46455434877](https://github.com/fernando-s97/alexa-cli/actions/runs/46455434877) passed with validated input, permission/resource check, no side effects on denial, output schema and local createCallerFactory without a listener. It proves viability. **Do not adopt tRPC as a production dependency for the current scope.** The generic executor is already a small transport-neutral function; Commander and MCP still require registry-driven adapters, and adding tRPC would introduce an additional router/caller/error mapping without removing those responsibilities. Reconsider if the project develops a typed RPC client/server or substantially more middleware. Keep the PoC as evidence; do not install transient packages on every routine CI run. Commander, Zod and official MCP SDK are the runtime stack. CI passed 52 tests in that run, plus audit/signatures/SBOM. This is not a full upstream source audit.

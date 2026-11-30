@@ -1,40 +1,76 @@
-# alexa-cli
+# Alexa CLI
 
-Thin TypeScript CLI over [alexa-remote2](https://github.com/Apollon77/alexa-remote). Amazon Brazil by default (`amazon.com.br`, `pt-BR`).
+A local, credential-provider-agnostic TypeScript application for managing Alexa devices, media, smart home resources, routines, notifications, lists, and communications. It exposes the same application operations through a command-line interface for people and scripts and a Model Context Protocol (MCP) server for AI agents.
 
-## Install
+> **Important:** The application runs locally, but Alexa operations communicate with Amazon services through the unofficial [alexa-remote2](https://github.com/Apollon77/alexa-remote) integration. It is not an offline Alexa implementation or an official Amazon product. Upstream changes may affect behavior.
 
-```bash
+## Contents
+
+- [Requirements and installation](#requirements-and-installation)
+- [Authentication and credential provisioning](#authentication-and-credential-provisioning)
+- [CLI usage](#cli-usage)
+- [Automation and output contracts](#automation-and-output-contracts)
+- [MCP integration](#mcp-integration)
+- [Authorization and capabilities](#authorization-and-capabilities)
+- [Configuration reference](#configuration-reference)
+- [Security and privacy](#security-and-privacy)
+- [Architecture and development](#architecture-and-development)
+- [Testing and supply chain](#testing-and-supply-chain)
+- [Migration and troubleshooting](#migration-and-troubleshooting)
+
+## Requirements and installation
+
+- Node.js **22.12.0 or later**; use a currently supported LTS release. CI verifies Node.js 22.
+- npm and Git for installation from this private source repository.
+- An Amazon account with Alexa resources and a means of provisioning registration data.
+
+```sh
 npm ci --ignore-scripts
 npm run build
 npm link
+alexa-cli --help
+alexa-cli --version
 ```
 
-## Login
+The npm lockfile pins the dependency tree; lifecycle scripts are disabled. Run commands from the repository root during development. The executable can also be invoked as `node bin/alexa-cli.js` after building.
 
-Registration data (refresh token, cookie, and formerRegistrationData) is read from `ALEXA_REGISTRATION` only. The caller owns credential storage, retrieval, provisioning, and rotation. The application does not integrate with a particular credential manager and does not write credentials to disk. Any external secret store works if it supplies the registration JSON to the process environment.
+## Authentication and credential provisioning
 
-The explicit `login` command starts a browser sign-in flow. It prints the new registration JSON only when stdout is not a terminal. Open the loopback URL printed on stderr and sign in. The proxy listens on `127.0.0.1` only and shuts down when login finishes or times out.
+Authentication to Amazon and authorization to execute local operations are separate concerns. The application accepts registration JSON through the **ALEXA_REGISTRATION** environment variable. The consumer owns credential storage, retrieval, provisioning, rotation, and revocation. Any external secret store or operating-system mechanism may supply this variable. The application has no credential-manager dependency, never writes registration to disk, and does not refresh credentials automatically.
 
-A script can explicitly initiate this bootstrap and route its stdout to a protected credential consumer, but Amazon sign-in may require human interaction. Ordinary commands never start login or refresh credentials. Do not put registration data in command-line arguments, shell history, logs, or unprotected files. Do not run login with stdout captured by CI logs. Select a secure output sink according to the environment.
+### First-time login
 
-For normal commands, have your launcher inject `ALEXA_REGISTRATION` before invoking the CLI:
+The explicit `alexa-cli login` command starts a local browser authentication proxy bound to `127.0.0.1`. Open the URL printed on stderr and complete Amazon sign-in, including any MFA that Amazon requires. A successful login exports the registration JSON to stdout; the application refuses to export it directly to a terminal.
 
-```bash
+**Select a protected credential consumer before launching login.** Route stdout directly to that consumer, which must accept registration through a protected input channel and persist it securely. No universal credential-store command is supplied because this depends on your environment. Do not use shell command substitution to pass the registration as a command-line argument. Do not run login when stdout is captured in logs or a shared terminal recording.
+
+A script may explicitly initiate the login flow and consume its protected output. Amazon sign-in may require human interaction; this is not a promise of unattended login. Ordinary CLI commands and MCP calls never start the login flow or refresh credentials automatically. A non-terminal output destination is necessary, but not sufficient, to keep exported credentials confidential.
+
+### Provision registration for each environment
+
+| Environment | Provisioning owner |
+| --- | --- |
+| macOS / Windows | Your chosen OS credential mechanism, secret store, or trusted launcher |
+| Linux | Your chosen secret service, service manager, or trusted launcher |
+| CI / containers | The platform's secret injection mechanism |
+| MCP | The MCP host or launcher |
+
+Configure the chosen mechanism to inject the complete JSON document into the process environment as `ALEXA_REGISTRATION`. Do not paste actual secrets into the command history, command-line arguments, project configuration, source control, or examples. Environment variables are an input contract, not a secure vault: processes with sufficient local privileges may read them.
+
+Once the environment is provisioned:
+
+```sh
 alexa-cli getDevices
+alexa-cli checkAuthentication
 ```
 
-Override the defaults with `--amazon-page` / `ALEXA_AMAZON_PAGE` and `--accept-language` / `ALEXA_ACCEPT_LANGUAGE`.
+When authentication expires, repeat the explicit login and update your external credential storage. The normal command exits with code 2 when Amazon rejects registration.
 
-Choose a fixed proxy port with `--proxy-port` or `ALEXA_PROXY_PORT` (the flag wins). The default is a random free port. The proxy still listens only on `127.0.0.1`. The port must be an integer from 1 to 65535.
+## CLI usage
 
-Value arguments such as `--value 20`, `--value true`, and `--value null` are coerced to a number, boolean, and null. Prefix the text with `str:` to force a literal string: `--value str:20`, `--value str:true`, `--value str:null`.
-
-When Amazon rejects the saved registration, the command exits with code 2. Run `login` again. There is no token refresh. Ordinary operation calls and session initialization each have a 30-second wait limit. A timed-out operation is not retried automatically: the remote outcome may be unknown.
-
-## Examples
-
-```bash
+```sh
+alexa-cli --help
+alexa-cli getDevices --help
 alexa-cli getDevices
 alexa-cli sendSequenceCommand --serialOrName "Kitchen" --command speak --value "Hello"
 alexa-cli sendSequenceCommand --serialOrName "Kitchen" --command textCommand --value "what time is it"
@@ -45,9 +81,29 @@ alexa-cli getAutomationRoutines --limit 20
 alexa-cli executeAutomationRoutine --serialOrName "Kitchen" --routine "Good night"
 ```
 
-Results are JSON on stdout. Human-facing messages go to stderr. `alexa-cli --help` lists every command.
+The examples require externally provisioned registration and resources matching the names in the examples. Commands that speak, run routines, or control devices can have real-world effects; use a fixture or an appropriate test device when validating changes.
 
-## Exit codes
+Help is generated by Commander from the operation catalog. See the [complete command reference](docs/commands.md) for the current names, permissions, and argument types. Existing flat command names remain supported.
+
+### Argument decoding
+
+- Accept `--name value` and `--name=value`.
+- Text remains text. Numeric and boolean arguments are validated; booleans use `true` or `false`.
+- JSON arguments accept objects or arrays. JSON-or-text arguments accept literal text, objects, or arrays.
+- Value arguments interpret `20`, `true`, `false`, and `null` as typed values. Use `str:20`, `str:true`, or `str:null` to force literal strings.
+- Quote arguments according to your shell. Use `--name=value` when a literal value begins with a long-option prefix.
+- Unknown options, missing required arguments, and invalid typed input fail before Alexa session initialization.
+
+## Automation and output contracts
+
+JSON on stdout is the default for every ordinary operation, including interactive terminals. Diagnostics and help go to stderr. `--json` makes the default explicit. Use `--output-format pretty` for indented JSON intended for a person; do not confuse this with the existing `--format` argument used by some Alexa operations.
+
+```sh
+alexa-cli getDevices --json
+alexa-cli getDevices --output-format pretty
+```
+
+Exit codes:
 
 | Code | Meaning |
 | --- | --- |
@@ -55,13 +111,13 @@ Results are JSON on stdout. Human-facing messages go to stderr. `alexa-cli --hel
 | 2 | Authentication expired or invalid |
 | 1 | Any other error |
 
-Branch on the exit code. Do not parse the message text.
+Missing or malformed registration retains the legacy code 1. Branch on exit codes rather than error prose. Do not parse pretty output as newline-delimited JSON. Normal operations never prompt, launch a browser, or refresh registration. A session initialization and each operation have separate 30-second wait limits. A timeout does not prove the remote request was canceled; the effect may be unknown. Do not automatically retry non-idempotent operations.
 
-## MCP
+## MCP integration
 
-`alexa-cli --mcp` serves the same commands as MCP tools on stdin and stdout. It does not open a network port and it has no login tool. Log in with the CLI, then start the server with `ALEXA_REGISTRATION` set. Any secret store works the same way. Restart the server after a new login: the process keeps the registration it was started with. A successfully opened session is reused until an authentication failure invalidates it.
+Run a local stdio server with `alexa-cli --mcp` (or `alexa-cli mcp`). It does not open an MCP network listener. Configure your host to provision `ALEXA_REGISTRATION` into the process environment, outside the tool input or model context.
 
-Configure the MCP host to launch the process with the registration supplied through its environment. The following is an illustrative host configuration; exact environment provisioning is host-specific. Do not include literal credentials or credential-manager access tokens in a shared config.
+Illustrative host configuration (syntax and environment injection depend on the host):
 
 ```json
 {
@@ -74,8 +130,98 @@ Configure the MCP host to launch the process with the registration supplied thro
 }
 ```
 
-The process reuses a successful session while it is valid and discards a failed or rejected session. This does not refresh or rotate the supplied registration. Restart the server after a new login with the newly provisioned credentials.
+No login tool is exposed. The MCP server registers all application operations allowed by the default policy, with canonical input schemas, descriptions, output schemas, and conservative effect annotations. Legacy JSON text content is preserved. Successful calls also return an object in structuredContent with a single `result` property containing the corresponding JSON value. Errors use MCP tool error semantics. Only protocol messages belong on stdout; diagnostics are routed to stderr.
 
-## Security notes
+The server lazily creates and reuses a session; authentication rejection invalidates the cached session. Restart the server after a new login, with the new registration supplied by your host. A session is never refreshed automatically.
 
-`npm audit` reports high-severity picomatch ReDoS findings. They come from `http-proxy-middleware`, which is loaded only while `login` is running, and from `typescript-eslint`, which is a development dependency. Those packages are not overridden.
+## Authorization and capabilities
+
+The default policy grants all explicitly declared permissions equally to humans, scripts, and MCP agents. Each operation declares authentication requirements, exposure, capability, input/output schema, and effect annotations in the same catalog. Unclassified or unknown operations are not allowed. Trusted embedding code may inject a narrower authorization policy; the normal executable does not provide a privilege-changing flag. The checks are applied at invocation, before establishing a session.
+
+| Capability | Human CLI | Script CLI | MCP |
+| --- | --- | --- | --- |
+| Devices, media, smart home, routines | Allow | Allow | Allow |
+| Notifications, alarms, lists | Allow | Allow | Allow |
+| Account, history, communications | Allow | Allow | Allow |
+| Destructive operations | Allow | Allow | Allow |
+| Check authentication | Allow | Allow | Allow |
+| Explicit registration bootstrap | Allow | Initiate only; interaction may be needed | Not applicable |
+| Internal credential/raw HTTP/session methods | Not exposed | Not exposed | Not exposed |
+
+MCP annotations communicate potential effects; they are not permission checks. Hosts may apply their own approval mechanisms. The default policy is intentionally full-access: do not expose the server to untrusted agents or launchers. A same-user process with unrestricted shell, filesystem, and credential access may bypass in-process restrictions. Strong isolation requires OS accounts, sandboxing, or restricted external credential provisioning. See [architecture and security design](docs/architecture.md).
+
+## Configuration reference
+
+| Setting | CLI option | Environment variable | Default / behavior |
+| --- | --- | --- | --- |
+| Registration JSON | None | ALEXA_REGISTRATION | Required for ordinary operations |
+| Amazon page | --amazon-page | ALEXA_AMAZON_PAGE | amazon.com.br; approved Amazon retail domains only |
+| Accept language | --accept-language | ALEXA_ACCEPT_LANGUAGE | pt-BR |
+| Login proxy port | --proxy-port | ALEXA_PROXY_PORT | Random free loopback port; explicit 1–65535 |
+| Login timeout (ms) | --timeout | ALEXA_LOGIN_TIMEOUT_MS | 300000 |
+| Output format | --output-format | None | json; pretty optional |
+
+For ordinary CLI operations, Amazon page precedence is explicit flag, environment, registration metadata, then default. Language uses flag, environment, then default. MCP uses the corresponding environment/registration/default values without CLI overrides. Login has no existing registration fallback for page. Explicit proxy port and timeout override their environment values.
+
+## Security and privacy
+
+The program sends Alexa operation inputs and authentication material to Amazon services as required by the integration. Operation results may contain private device, household, message, history, or account data. It does not provide a persistent data store or credential store. Ordinary outputs sanitize known secret values and recognized credential fields; explicit login output intentionally contains registration. Redaction is defense in depth, not a guarantee that arbitrary upstream data or fragmented library diagnostics cannot contain sensitive values. Restrict access to the process, logs, and MCP host accordingly.
+
+Configured Amazon retail domains and returned website endpoint URLs are checked against an explicit domain allowlist. Other upstream service handling remains subject to the unofficial library's implementation. The application never accepts arbitrary remote HTTP paths as tools. The login proxy is loopback-only, subject to timeout and cleanup. No automatic refresh or resident push connection is enabled.
+
+## Architecture and development
+
+```mermaid
+flowchart TD
+  H[Human] --> CLI[Commander CLI]
+  S[Script] --> CLI
+  A[Agent] --> MCP[Official MCP SDK / stdio]
+  CLI --> E[Shared executor]
+  MCP --> E
+  E --> R[Operation registry / Zod]
+  E --> P[Authorization policy]
+  E --> SM[Session Manager port]
+  E --> G[Alexa Gateway port]
+  SM --> C[Externally provisioned registration]
+  G --> X[Alexa infrastructure]
+  X --> AM[Amazon services]
+```
+
+- `src/application/`: operation contracts, execution, application-owned ports.
+- `src/security/`: authorization and result sanitization.
+- `src/infrastructure/`: Alexa and credential-provider implementations.
+- `src/adapters/`: CLI and MCP interfaces.
+- `src/bootstrap/`: explicit dependency wiring.
+
+Add an operation once to the registry, classify its capability and effects, define its schema and upstream mapping, regenerate the reference, and extend fixture coverage. Do not duplicate business logic in the transport adapters. See the [ADR](docs/adr/0001-shared-local-execution.md), [architecture](docs/architecture.md), and [command reference](docs/commands.md).
+
+## Testing and supply chain
+
+```sh
+npm ci --ignore-scripts
+npm run lint
+npm run typecheck
+npm test
+npm audit --audit-level=high
+npm audit signatures
+npm sbom --sbom-format=cyclonedx
+```
+
+Tests use mocked Alexa interactions and an SDK MCP client; they do not require real credentials. Dependencies are pinned exactly, scripts are disabled on installation, and the CI actions are pinned by commit SHA. Dependency updates require review, particularly the unofficial Alexa integrations.
+
+The previous picomatch advisory warning was reassessed on 2026-11-30: the installed 2.3.2 and 4.0.7 versions contain the fixes for the two relevant March 2026 advisories; the subsequent advisory was withdrawn. The actual CI audit reported zero known vulnerabilities at that time. See [dependency evidence](docs/supply-chain.md). This is not a guarantee of safety; re-audit on dependency updates.
+
+## Migration and troubleshooting
+
+| Symptom | Action |
+| --- | --- |
+| Missing / malformed ALEXA_REGISTRATION | Configure the external launcher to supply complete registration JSON |
+| Authentication expired | Explicit login, external rotation, then restart the server or rerun the command |
+| Unknown command or flag | Use --help and the generated command reference |
+| Invalid Amazon page or returned service endpoint | Verify the supported region; do not bypass domain validation |
+| Operation times out | Treat remote outcome as unknown; check device state before retrying |
+| MCP client cannot initialize | Confirm executable path, stdio transport, injected environment, and protocol-only stdout |
+
+Existing flat commands, option names, default JSON, exit codes and MCP tool names are retained. This refactor adds typed input checks, an output envelope for structured MCP clients, explicit authorization, wait limits and domain restrictions. Legacy CLI callers passing primitive JSON to object/array parameters must supply an object or array. Node 18 is no longer supported. See [migration and rollback notes](docs/architecture.md#migration-and-rollback) before upgrading automated consumers.
+
+No package publication or deployment is implied by this source repository.

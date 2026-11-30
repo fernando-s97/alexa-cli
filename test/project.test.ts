@@ -144,3 +144,13 @@ test('inbound adapters do not import the concrete Alexa invocation or session im
     assert.doesNotMatch(source, /from\s+['"][^'"]*(?:alexa-remote2|alexa-cookie2|infrastructure\/alexa\/(?:gateway|session-manager|session|invoke))['"]/, file);
   }
 });
+
+test('generated command reference is synchronized with the registry', () => {
+  const generated = spawnSync(process.execPath, [path.join(ROOT, 'scripts/command-reference.mjs')], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 20000,
+  });
+  assert.equal(generated.status, 0, generated.stderr);
+  assert.equal(generated.stdout, fs.readFileSync(path.join(ROOT, 'docs/commands.md'), 'utf8'));
+});

@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -29,11 +31,3 @@ jobs:
           npm audit signatures
           npm sbom --sbom-format=cyclonedx > "$RUNNER_TEMP/sbom.json"
           node -e 'const a=require(process.env.RUNNER_TEMP+"/sbom.json"); console.log("SBOM components:",a.components.length)'
-      - name: Evaluate isolated tRPC candidate
-        if: github.event_name == 'pull_request'
-        run: |
-          mkdir -p "$RUNNER_TEMP/trpc-poc"
-          npm install --prefix "$RUNNER_TEMP/trpc-poc" --ignore-scripts --save-exact @trpc/server@11.32.2 zod@4.6.7 typescript@5.9.3
-          (cd "$RUNNER_TEMP/trpc-poc" && npm audit --audit-level=high && npm audit signatures)
-          cp scripts/trpc-poc.mjs "$RUNNER_TEMP/trpc-poc/"
-          node "$RUNNER_TEMP/trpc-poc/trpc-poc.mjs"
