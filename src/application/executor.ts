@@ -55,9 +55,14 @@ export function createExecutor<S>({ transport, policy = defaultPolicy, sessions,
           return { ok: false, kind: 'authentication', code: 'AUTH_EXPIRED', message: 'Authentication expired or invalid' };
         }
         const code = err instanceof OperationError ? err.code : active ? 'UPSTREAM_ERROR' : 'INTERNAL_ERROR';
-        const detail = err && typeof err === 'object' && !(err instanceof Error)
-          ? errorText(redactJson(err, sessions.knownSecrets()))
-          : errorText(err);
+        let detail: string;
+        if (err && typeof err === 'object' && !(err instanceof Error)) {
+          try {
+            detail = errorText(redactJson(JSON.parse(JSON.stringify(err)), sessions.knownSecrets()));
+          } catch {
+            detail = 'Unknown upstream error';
+          }
+        } else detail = errorText(err);
         return { ok: false, kind: 'operation', code, message: redact(detail, sessions.knownSecrets()) };
       }
     },

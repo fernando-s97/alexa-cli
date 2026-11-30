@@ -1,4 +1,5 @@
 import type { AlexaSession } from '../src/types';
+import { REFRESH_SENTINEL } from './helpers';
 
 const DELAYS: Record<string, number> = {
   getDevices: 300,
@@ -22,6 +23,9 @@ export function createScriptedAlexa(): AlexaSession {
       console.log('SETUP-LOG');
       console.info('SETUP-INFO');
       process.stdout.write('SETUP-DIRECT\n');
+      process.stderr.write('SPLIT-SECRET:' + REFRESH_SENTINEL.slice(0, 12));
+      process.stderr.write(REFRESH_SENTINEL.slice(12) + '\n');
+      console.warn('SETUP-WARN');
       callback(null, { websiteApiUrl: 'https://alexa.amazon.com.br' });
     },
     prepare(callback: () => void) {

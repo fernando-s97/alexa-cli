@@ -361,3 +361,19 @@ test('missing command returns the legacy nonzero exit code without opening a ses
   assert.match(harness.stderr.text(), /getDevices/);
   assert.deepEqual(harness.fake.calls, []);
 });
+
+test('executable routes noisy upstream diagnostics away from JSON stdout and masks split secrets', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const path = await import('node:path');
+  const { ROOT } = await import('./helpers');
+  const result = spawnSync(process.execPath, [
+    '-r', path.join(ROOT, 'dist/test/fake-alexa-preload.js'),
+    path.join(ROOT, 'bin/alexa-cli.js'), 'getDevices',
+  ], { env: { ...process.env, ...registrationEnv() }, encoding: 'utf8', timeout: 10000 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { method: 'getDevices' });
+  assert.match(result.stderr, /SETUP-DIRECT/);
+  assert.match(result.stderr, /SPLIT-SECRET:\[redacted\]/);
+  assert.match(result.stderr, /SETUP-WARN/);
+  assert.equal(result.stderr.includes(REFRESH_SENTINEL), false);
+});

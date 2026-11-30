@@ -130,7 +130,7 @@ Illustrative host configuration (syntax and environment injection depend on the 
 }
 ```
 
-No login tool is exposed. The MCP server registers all application operations allowed by the default policy, with canonical input schemas, descriptions, output schemas, and conservative effect annotations. Legacy JSON text content is preserved. Successful calls also return an object in structuredContent with a single `result` property containing the corresponding JSON value. Errors use MCP tool error semantics. Only protocol messages belong on stdout; diagnostics are routed to stderr.
+No login tool is exposed. The MCP server registers all application operations allowed by the default policy, with canonical input schemas, descriptions, output schemas, and conservative effect annotations. Legacy JSON text content is preserved. Successful calls also return an object in structuredContent with a single `result` property containing the corresponding JSON value. Execution errors use MCP tool error semantics and additive structured error codes; SDK-level validation errors remain protocol-defined. Only protocol messages belong on stdout; diagnostics are routed to stderr.
 
 The server lazily creates and reuses a session; authentication rejection invalidates the cached session. Restart the server after a new login, with the new registration supplied by your host. A session is never refreshed automatically.
 
@@ -165,7 +165,7 @@ For ordinary CLI operations, Amazon page precedence is explicit flag, environmen
 
 ## Security and privacy
 
-The program sends Alexa operation inputs and authentication material to Amazon services as required by the integration. Operation results may contain private device, household, message, history, or account data. It does not provide a persistent data store or credential store. Ordinary outputs sanitize known secret values and recognized credential fields; explicit login output intentionally contains registration. Redaction is defense in depth, not a guarantee that arbitrary upstream data or fragmented library diagnostics cannot contain sensitive values. Restrict access to the process, logs, and MCP host accordingly.
+The program sends Alexa operation inputs and authentication material to Amazon services as required by the integration. Operation results may contain private device, household, message, history, or account data. It does not provide a persistent data store or credential store. Ordinary outputs sanitize known secret values and recognized credential fields; explicit login output intentionally contains registration. Redaction is defense in depth, not a guarantee that arbitrary upstream data or arbitrary library diagnostics cannot contain sensitive values. Restrict access to the process, logs, and MCP host accordingly.
 
 Configured Amazon retail domains and returned website endpoint URLs are checked against an explicit domain allowlist. Other upstream service handling remains subject to the unofficial library's implementation. The application never accepts arbitrary remote HTTP paths as tools. The login proxy is loopback-only, subject to timeout and cleanup. No automatic refresh or resident push connection is enabled.
 

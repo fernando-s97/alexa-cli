@@ -100,3 +100,5 @@ Run lint, typecheck, tests and audit gates on the exact revision under review. N
 ### Stable internal error codes
 
 The shared execution boundary distinguishes INVALID_INPUT, UNKNOWN_OPERATION, FORBIDDEN, CREDENTIAL_MISSING, CREDENTIAL_INVALID, AUTH_EXPIRED, INVALID_CONFIG, TIMEOUT, OUTPUT_INVALID, UPSTREAM_ERROR and INTERNAL_ERROR. Legacy CLI exit codes and error text remain; MCP execution errors include an additive structured error with code and safe message (SDK-level validation errors remain protocol-defined). Local abort signals prevent late provider resolution from starting a new session and stop processing late callback responses; they cannot cancel arbitrary remote requests.
+
+CLI and MCP share process-scoped diagnostic routing: original stdout is reserved for results/protocol, complete diagnostic lines are redacted before stderr, oversized lines are dropped, and ordinary CLI output is flushed before exit. Unknown secret content and logs without recognized values remain a residual risk. Login is an explicit special export path.

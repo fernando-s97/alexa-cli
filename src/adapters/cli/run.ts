@@ -1,4 +1,5 @@
 import { parseArgv } from './argv';
+import { installDiagnosticRouting, type DiagnosticRouting } from '../stdio/diagnostics';
 import type { AuthorizationPolicy } from '../../security/authorization';
 import { COMMAND_BY_NAME } from '../../application/operations/catalog';
 import { coerce } from './coerce';
@@ -10,6 +11,7 @@ import type { Dependencies } from '../../infrastructure/alexa/types';
 
 export async function run(argv: readonly string[], deps: Dependencies, policy?: AuthorizationPolicy): Promise<number> {
   const secrets = secretsFromEnv(deps.env);
+  let routing: DiagnosticRouting | undefined;
   const say = (message: string): void => {
     deps.stderr.write(`${redact(message, secrets)}\n`);
   };
@@ -44,17 +46,21 @@ export async function run(argv: readonly string[], deps: Dependencies, policy?: 
       const raw = parsed.flags.get(item.name);
       if (raw !== undefined) input[item.name] = coerce(raw, item.type, item.name);
     }
+    // Only the real executable owns global process streams; fixture/embedding streams stay untouched.
+    if (deps.stdout === process.stdout && deps.stderr === process.stderr) routing = installDiagnosticRouting(secrets);
     const result = await createOperationExecutor(deps, parsed.flags, undefined, { transport: 'cli', policy }).execute(command.name, input);
     if (!result.ok) {
       say(result.message);
       return result.kind === 'authentication' ? EXIT_AUTH : EXIT_ERROR;
     }
     const output = parsed.format === 'pretty' ? JSON.stringify(JSON.parse(result.json), null, 2) : result.json;
-    deps.stdout.write(`${output}\n`);
+    (routing?.output ?? deps.stdout).write(`${output}\n`);
     return EXIT_OK;
   } catch (err) {
     say(errorText(err));
     return err instanceof CliError ? err.exitCode : EXIT_ERROR;
+  } finally {
+    if (routing) await routing.finish();
   }
 }
 

@@ -163,6 +163,8 @@ test('overlapping stdio tool calls keep every response on stdout', async () => {
       assert.equal(stdout.includes(marker), false, marker);
       assert.equal(stderr.includes(marker), true, marker);
     }
+    assert.match(stderr, /SPLIT-SECRET:\[redacted\]/);
+    assert.match(stderr, /SETUP-WARN/);
     assert.equal(stdout.includes(REFRESH_SENTINEL), false);
     assert.equal(stderr.includes(REFRESH_SENTINEL), false);
   } finally {
