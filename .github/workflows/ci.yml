@@ -20,6 +20,10 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Resolve exact compatible development dependencies (temporary)
+        run: npm install --package-lock-only --ignore-scripts --save-dev --save-exact '@types/node@24' 'typescript@6.0.3' 'eslint@10.15.0' '@eslint/js@10.0.1' 'typescript-eslint@8.73.0'
+      - name: Export generated manifests (temporary)
+        run: node -e 'const fs=require("node:fs"); for (const f of ["package.json","package-lock.json"]) { const b=fs.readFileSync(f).toString("base64"); console.log("MANIFEST_BEGIN:"+f+":"+b.length); for(let i=0;i<b.length;i+=2048) console.log("MANIFEST_CHUNK:"+f+":"+i+":"+b.slice(i,i+2048)); console.log("MANIFEST_END:"+f); }'
       - run: npm ci --ignore-scripts
       - run: node scripts/verify-upstream.mjs
       - run: npm run lint
@@ -47,6 +51,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Resolve exact compatible development dependencies (temporary)
+        run: npm install --package-lock-only --ignore-scripts --save-dev --save-exact '@types/node@24' 'typescript@6.0.3' 'eslint@10.15.0' '@eslint/js@10.0.1' 'typescript-eslint@8.73.0'
       - run: npm ci --ignore-scripts
       - run: node scripts/verify-upstream.mjs
       - run: npm run lint

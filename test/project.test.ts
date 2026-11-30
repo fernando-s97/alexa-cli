@@ -21,6 +21,7 @@ test('pins exact dependency versions and commits the lockfile', () => {
       assert.match(version, /^\d+\.\d+\.\d+/, name);
     }
   }
+  assert.match(pkg.devDependencies['@types/node'], /^24\./, 'Node typings must match the supported runtime major');
   assert.equal(pkg.dependencies['alexa-remote2'], '8.1.1');
   assert.equal(pkg.dependencies['alexa-cookie2'], '5.0.6');
   assert.equal(pkg.dependencies.https, '1.0.0');

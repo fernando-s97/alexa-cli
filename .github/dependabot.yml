@@ -13,12 +13,29 @@ updates:
       alexa-cookie2:
         patterns:
           - alexa-cookie2
+      eslint:
+        patterns:
+          - eslint
+          - "@eslint/js"
       other-dependencies:
+        update-types:
+          - minor
+          - patch
         patterns:
           - "*"
         exclude-patterns:
           - alexa-remote2
           - alexa-cookie2
+          - eslint
+          - "@eslint/js"
+          - typescript
+          - typescript-eslint
+          - "@types/node"
+    # Runtime is explicitly pinned to Node 24. Review a new major together with .nvmrc.
+    ignore:
+      - dependency-name: "@types/node"
+        versions:
+          - ">=25.0.0"
   - package-ecosystem: github-actions
     directory: /
     schedule:
