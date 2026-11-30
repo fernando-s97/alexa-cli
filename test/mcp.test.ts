@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import test from 'node:test';
-import { COMMANDS } from '../src/commands';
-import { LOGIN_AGAIN, createMcpServer } from '../src/mcp';
-import type { Dependencies } from '../src/types';
+import { COMMANDS } from '../src/application/operations/catalog';
+import type { AuthorizationPolicy } from '../src/security/authorization';
+import { LOGIN_AGAIN, createMcpServer } from '../src/adapters/mcp/server';
+import type { Dependencies } from '../src/infrastructure/alexa/types';
 import { REFRESH_SENTINEL, createHarness, installNetworkGuard } from './helpers';
 
 installNetworkGuard();
@@ -91,7 +92,7 @@ test('an expired registration returns a login error and the server stays up', as
 test('overlapping stdio tool calls keep every response on stdout', async () => {
   const { spawn } = await import('child_process');
   const path = await import('path');
-  const { ROOT, registrationEnv } = await import('./helpers');
+  const { ROOT, registrationEnv } = await import('./helpers.js');
   const child = spawn(
     process.execPath,
     ['-r', path.join(ROOT, 'dist/test/fake-alexa-preload.js'), path.join(ROOT, 'bin/alexa-cli.js'), '--mcp'],
@@ -162,6 +163,8 @@ test('overlapping stdio tool calls keep every response on stdout', async () => {
       assert.equal(stdout.includes(marker), false, marker);
       assert.equal(stderr.includes(marker), true, marker);
     }
+    assert.match(stderr, /SPLIT-SECRET:\[redacted\]/);
+    assert.match(stderr, /SETUP-WARN/);
     assert.equal(stdout.includes(REFRESH_SENTINEL), false);
     assert.equal(stderr.includes(REFRESH_SENTINEL), false);
   } finally {
@@ -169,8 +172,8 @@ test('overlapping stdio tool calls keep every response on stdout', async () => {
   }
 });
 
-async function connect(deps: Dependencies): Promise<{ client: Client; close: () => Promise<void> }> {
-  const server = createMcpServer(deps);
+async function connect(deps: Dependencies, policy?: AuthorizationPolicy): Promise<{ client: Client; close: () => Promise<void> }> {
+  const server = createMcpServer(deps, policy);
   const client = new Client({ name: 'alexa-cli-test', version: '0.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
@@ -185,11 +188,14 @@ async function connect(deps: Dependencies): Promise<{ client: Client; close: () 
 }
 
 function messages(stdout: string): { id?: number }[] {
-  return stdout
+  // A pipe chunk can end in the middle of a JSON-RPC message. Only parse
+  // complete newline-delimited frames, and reject non-JSON complete frames.
+  const end = stdout.lastIndexOf('\n');
+  if (end < 0) return [];
+  return stdout.slice(0, end)
     .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.startsWith('{'))
-    .map((line) => JSON.parse(line) as { id?: number });
+    .filter(line => line.trim().length > 0)
+    .map(line => JSON.parse(line) as { id?: number });
 }
 
 function textOf(result: unknown): string {
@@ -199,3 +205,82 @@ function textOf(result: unknown): string {
     .map((item) => (item && typeof item === 'object' && 'text' in item ? String(item.text) : ''))
     .join('');
 }
+
+test('MCP policy denies a classified operation at invocation before session bootstrap', async () => {
+  const harness = createHarness();
+  const policy: AuthorizationPolicy = {
+    allows: (permission) => permission !== 'devices:delete',
+  };
+  const { client, close } = await connect(harness.deps, policy);
+  try {
+    const denied = await client.callTool({ name: 'deleteDevice', arguments: { serialOrName: 'Kitchen' } });
+    assert.equal(denied.isError, true);
+    assert.match(textOf(denied), /Operation is not permitted/);
+    assert.deepEqual(denied.structuredContent, { error: { code: 'FORBIDDEN', message: 'Operation is not permitted' } });
+    assert.deepEqual(harness.fake.calls, []);
+    const allowed = await client.callTool({ name: 'getDevices', arguments: {} });
+    assert.equal(allowed.isError, undefined);
+  } finally {
+    await close();
+  }
+});
+
+test('MCP publishes output schema and conservative effects and returns structured result', async () => {
+  const harness = createHarness();
+  const { client, close } = await connect(harness.deps);
+  try {
+    const tools = (await client.listTools()).tools;
+    const read = tools.find(tool => tool.name === 'getDevices');
+    const write = tools.find(tool => tool.name === 'sendSequenceCommand');
+    assert.equal(read?.annotations?.readOnlyHint, true);
+    assert.equal(write?.annotations?.readOnlyHint, false);
+    assert.equal(write?.annotations?.destructiveHint, true);
+    assert.equal(write?.annotations?.idempotentHint, false);
+    assert.ok(read?.outputSchema);
+    const result = await client.callTool({ name: 'getDevices', arguments: {} });
+    assert.deepEqual(result.structuredContent, { result: { method: 'getDevices' } });
+    assert.deepEqual(JSON.parse(textOf(result)), { method: 'getDevices' });
+  } finally {
+    await close();
+  }
+});
+
+test('every declared MCP operation executes with its canonical sample input and matches the CLI fixture', async () => {
+  const { run } = await import('../src/adapters/cli/run.js');
+  const harness = createHarness();
+  const { client, close } = await connect(harness.deps);
+  const sample = {
+    text: 'sample',
+    number: 3,
+    boolean: true,
+    json: { a: 1 },
+    jsonish: 'Kitchen',
+    value: 'Hello',
+  } as const;
+  try {
+    for (const operation of COMMANDS) {
+      const input = Object.fromEntries(operation.params.map(param => [param.name, sample[param.type]]));
+      const mcp = await client.callTool({ name: operation.name, arguments: input });
+      assert.equal(mcp.isError, undefined, operation.name + ': ' + textOf(mcp));
+      const cli = createHarness();
+      const argv = [operation.name, ...operation.params.flatMap(param => {
+        const value = sample[param.type];
+        return ['--' + param.name, typeof value === 'string' ? value : JSON.stringify(value)];
+      })];
+      assert.equal(await run(argv, cli.deps), 0, operation.name + ': ' + cli.stderr.text());
+      assert.deepEqual(JSON.parse(textOf(mcp)), JSON.parse(cli.stdout.text()), operation.name);
+      assert.deepEqual(mcp.structuredContent, { result: JSON.parse(cli.stdout.text()) }, operation.name);
+      const mcpCall = harness.fake.calls.find(call => call.name === operation.name);
+      const cliCall = cli.fake.calls.find(call => call.name === operation.name);
+      // Bootstrap may also call getEndpoints; compare the final matching call in that case.
+      const lastMcp = harness.fake.calls.filter(call => call.name === operation.name).at(-1) ?? mcpCall;
+      const lastCli = cli.fake.calls.filter(call => call.name === operation.name).at(-1) ?? cliCall;
+      assert.ok(lastMcp, operation.name);
+      assert.ok(lastCli, operation.name);
+      assert.deepEqual(lastMcp.args.filter(arg => typeof arg !== 'function'),
+        lastCli.args.filter(arg => typeof arg !== 'function'), operation.name);
+    }
+  } finally {
+    await close();
+  }
+});

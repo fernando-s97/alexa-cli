@@ -1,7 +1,10 @@
 import { createRequire } from 'module';
 import os from 'os';
-import { AuthExpiredError, CliError, isAuthError } from './errors';
+import { z } from 'zod';
+import { AuthExpiredError, OperationError, isAuthError } from '../../shared/errors';
 import type { AlexaSession } from './types';
+import { isAmazonPage, isAmazonServiceUrl } from './config';
+import { guardAlexaTransport } from './transport-guard';
 
 const load = createRequire(__filename);
 
@@ -10,28 +13,31 @@ const WINDOWS_USER_AGENT =
 const LINUX_USER_AGENT =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/103.0.0.0 Safari/537.36';
 
-export interface RegistrationRecord {
-  [key: string]: unknown;
-  localCookie?: string;
-  cookie?: string;
-  csrf?: string;
-  macDms?: unknown;
-}
+const registrationSchema = z.looseObject({
+  localCookie: z.string().optional(),
+  cookie: z.string().optional(),
+  csrf: z.string().optional(),
+  amazonPage: z.string().optional(),
+  macDms: z.unknown().optional(),
+});
+
+export type RegistrationRecord = z.infer<typeof registrationSchema>;
 
 export function parseRegistration(raw: string | undefined): RegistrationRecord {
   if (raw === undefined || raw.trim() === '') {
-    throw new CliError('ALEXA_REGISTRATION is not set');
+    throw new OperationError('ALEXA_REGISTRATION is not set', 'CREDENTIAL_MISSING');
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new CliError('ALEXA_REGISTRATION is not valid JSON');
+    throw new OperationError('ALEXA_REGISTRATION is not valid JSON', 'CREDENTIAL_INVALID');
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new CliError('ALEXA_REGISTRATION must be a JSON object');
+  const registration = registrationSchema.safeParse(parsed);
+  if (!registration.success) {
+    throw new OperationError('ALEXA_REGISTRATION must be a JSON object with valid registration fields', 'CREDENTIAL_INVALID');
   }
-  return parsed as RegistrationRecord;
+  return registration.data;
 }
 
 function alexaRemoteVersion(): string {
@@ -55,7 +61,10 @@ export async function openSession(
   registration: RegistrationRecord,
   amazonPage: string,
   acceptLanguage: string,
+  signal?: AbortSignal,
 ): Promise<AlexaSession> {
+  signal?.throwIfAborted();
+  if (!isAmazonPage(amazonPage)) throw new OperationError('Amazon page must be a supported Amazon domain', 'INVALID_CONFIG');
   const alexa = createAlexaRemote();
   const prepared = withCsrf(registration);
   alexa._options = {
@@ -93,10 +102,12 @@ export async function openSession(
   // A fresh check time keeps httpsGet from re-entering init(), which would refresh the token.
   alexa.lastAuthCheck = Date.now();
 
+  guardAlexaTransport(alexa, signal);
+
   const getEndpoints = alexa.getEndpoints;
   const prepare = alexa.prepare;
   if (typeof getEndpoints !== 'function' || typeof prepare !== 'function') {
-    throw new CliError('alexa-remote2 session is missing getEndpoints or prepare');
+    throw new OperationError('alexa-remote2 session is missing getEndpoints or prepare', 'UPSTREAM_ERROR');
   }
 
   await new Promise<void>((resolve, reject) => {
@@ -104,23 +115,34 @@ export async function openSession(
     const finish = (err?: unknown): void => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener('abort', abort);
       if (err) reject(err);
       else resolve();
     };
 
+    const abort = (): void => finish(signal?.reason ?? new OperationError('Session initialization canceled', 'TIMEOUT'));
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) { abort(); return; }
+
     try {
       getEndpoints.call(alexa, (err: unknown, endpoints: unknown) => {
+        if (settled) return;
         if (isAuthError(err)) {
           finish(new AuthExpiredError());
           return;
         }
-        const websiteApiUrl =
-          !err && endpoints && typeof endpoints === 'object' && 'websiteApiUrl' in endpoints
-            ? endpoints.websiteApiUrl
-            : undefined;
-        if (typeof websiteApiUrl === 'string' && websiteApiUrl.length > 0) {
-          alexa.endpoints = endpoints;
-          alexa.baseUrl = websiteApiUrl.replace(/^https?:\/\//, '');
+        const serviceEndpoints = !err && endpoints && typeof endpoints === 'object'
+          ? endpoints as Record<string, unknown> : undefined;
+        const websiteApiUrl = serviceEndpoints?.websiteApiUrl;
+        const alexaApiUrl = serviceEndpoints?.alexaApiUrl;
+        if ([websiteApiUrl, alexaApiUrl].some(url => url !== undefined &&
+          (typeof url !== 'string' || !isAmazonServiceUrl(url)))) {
+          finish(new OperationError('Alexa returned an unsupported service endpoint', 'INVALID_CONFIG'));
+          return;
+        }
+        if (serviceEndpoints) {
+          alexa.endpoints = serviceEndpoints;
+          if (typeof websiteApiUrl === 'string') alexa.baseUrl = new URL(websiteApiUrl).hostname;
         }
         try {
           prepare.call(alexa, () => finish());

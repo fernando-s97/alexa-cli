@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { EXIT_ERROR, EXIT_OK } from '../src/errors';
-import { login, PROXY_BIND } from '../src/login';
-import { run } from '../src/run';
-import type { AlexaCookieApi } from '../src/types';
+import { EXIT_ERROR, EXIT_OK } from '../src/shared/errors';
+import { login, PROXY_BIND } from '../src/infrastructure/alexa/login';
+import { run } from '../src/adapters/cli/run';
+import type { AlexaCookieApi } from '../src/infrastructure/alexa/types';
 import { capture, createHarness, installNetworkGuard, REFRESH_SENTINEL, registrationEnv } from './helpers';
 
 installNetworkGuard();
@@ -102,7 +102,8 @@ test('login refuses to write registration data when stdout is a TTY', async () =
   assert.equal(code, EXIT_ERROR);
   assert.equal(harness.stdout.text(), '');
   assert.match(harness.stderr.text(), /Refusing to write registration data to a terminal/);
-  assert.match(harness.stderr.text(), /alexa-cli login \| bws secret edit <secret-id> --value "\$\(cat\)"/);
+  assert.match(harness.stderr.text(), /protected credential consumer of your choice/);
+  assert.match(harness.stderr.text(), /never place registration data in command-line arguments/);
   assert.equal(harness.stderr.text().includes(REFRESH_SENTINEL), false);
   assert.equal(harness.stderr.text().includes(NEW_REFRESH), false);
   assert.deepEqual(fakeCookie.calls, []);

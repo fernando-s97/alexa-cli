@@ -21,11 +21,13 @@ test('pins exact dependency versions and commits the lockfile', () => {
       assert.match(version, /^\d+\.\d+\.\d+/, name);
     }
   }
+  assert.match(pkg.devDependencies['@types/node'], /^24\./, 'Node typings must match the supported runtime major');
   assert.equal(pkg.dependencies['alexa-remote2'], '8.1.1');
   assert.equal(pkg.dependencies['alexa-cookie2'], '5.0.6');
   assert.equal(pkg.dependencies.https, '1.0.0');
   assert.equal(pkg.dependencies['@modelcontextprotocol/sdk'], '1.32.2');
   assert.equal(pkg.dependencies.zod, '4.6.7');
+  assert.equal(pkg.dependencies.commander, '15.1.0');
   assert.equal(overrides.cookie, '0.7.2');
 
   const lockPath = path.join(ROOT, 'package-lock.json');
@@ -49,13 +51,13 @@ test('the cookie override still parses cookie headers', () => {
 test('documents install, login, examples, and exit codes', () => {
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   assert.match(readme, /npm ci --ignore-scripts/);
-  assert.match(readme, /alexa-cli login \| bws secret edit <secret-id> --value "\$\(cat\)"/);
-  assert.match(readme, /bws run -- alexa-cli/);
-  assert.match(readme, /BWS_ACCESS_TOKEN/);
-  assert.match(readme, /--project-id/);
+  assert.match(readme, /ALEXA_REGISTRATION/);
+  assert.match(readme, /protected credential consumer/);
+  assert.match(readme, /human interaction/);
+  assert.match(readme, /external secret store/i);
+  assert.doesNotMatch(readme, /bws secret edit|BWS_ACCESS_TOKEN|Bitwarden/i);
   assert.match(readme, /Restart the server after a new login/);
   assert.match(readme, /picomatch/);
-  assert.match(readme, /any other secret store/i);
   assert.match(readme, /--proxy-port/);
   assert.match(readme, /ALEXA_PROXY_PORT/);
   assert.match(readme, /str:20/);
@@ -93,13 +95,13 @@ test('Dependabot upgrades alexa-remote2 and alexa-cookie2 in separate pull reque
   assert.match(config.slice(remote, cookie), /patterns:\s*\n\s*- alexa-remote2/);
   assert.match(config.slice(cookie, other), /patterns:\s*\n\s*- alexa-cookie2/);
   assert.match(config.slice(other), /exclude-patterns:[\s\S]*alexa-remote2[\s\S]*alexa-cookie2/);
+  assert.match(config.slice(other), /exclude-patterns:[\s\S]*typescript[\s\S]*typescript-eslint[\s\S]*@types\/node/);
+  assert.match(config, /dependency-name: "@types\/node"[\s\S]*">=25\.0\.0"/);
 });
 
 test('source does not couple to a secret manager or file writes', () => {
-  const files = fs
-    .readdirSync(path.join(ROOT, 'src'))
-    .filter((name) => name.endsWith('.ts') && !name.endsWith('.d.ts'));
-  const source = files.map((name) => fs.readFileSync(path.join(ROOT, 'src', name), 'utf8')).join('\n');
+  const files = sourceFiles(path.join(ROOT, 'src'));
+  const source = files.map(name => fs.readFileSync(name, 'utf8')).join('\n');
   assert.doesNotMatch(source, /bitwarden|@bitwarden|keytar|aws-sdk|@aws-sdk|secret-manager|1password/i);
   assert.doesNotMatch(source, /writeFile|appendFile|createWriteStream/);
   assert.doesNotMatch(source, /createServer|SSEServerTransport|StreamableHTTPServerTransport/);
@@ -119,4 +121,58 @@ test('the executable help text does not touch the network', () => {
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /getDevices/);
   assert.match(result.stderr, /login/);
+});
+
+function sourceFiles(directory: string): string[] {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const full = path.join(directory, entry.name);
+    if (entry.isDirectory()) return sourceFiles(full);
+    return entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts') ? [full] : [];
+  });
+}
+
+test('application and security layers do not depend on transport or infrastructure', () => {
+  for (const layer of ['application', 'security', 'shared']) {
+    for (const file of sourceFiles(path.join(ROOT, 'src', layer))) {
+      const source = fs.readFileSync(file, 'utf8');
+      assert.doesNotMatch(source, /from\s+['"][^'"]*(?:infrastructure|adapters|bootstrap|alexa-remote2|alexa-cookie2|@modelcontextprotocol\/sdk|commander)[^'"]*['"]/, file);
+      assert.doesNotMatch(source, /process\.(?:env|stdout|stderr|exit)\b/, file);
+    }
+  }
+});
+
+test('inbound adapters do not import the concrete Alexa invocation or session implementation', () => {
+  for (const file of sourceFiles(path.join(ROOT, 'src', 'adapters'))) {
+    const source = fs.readFileSync(file, 'utf8');
+    assert.doesNotMatch(source, /from\s+['"][^'"]*(?:alexa-remote2|alexa-cookie2|infrastructure\/alexa\/(?:gateway|session-manager|session|invoke))['"]/, file);
+  }
+});
+
+test('generated command reference is synchronized with the registry', () => {
+  const generated = spawnSync(process.execPath, [path.join(ROOT, 'scripts/command-reference.mjs')], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 20000,
+  });
+  assert.equal(generated.status, 0, generated.stderr);
+  // Git may check out Markdown as CRLF on Windows; compare exact content after normalizing line endings only.
+  const normalizeEol = (value: string): string => value.replace(/\r\n/g, '\n');
+  assert.equal(normalizeEol(generated.stdout), normalizeEol(fs.readFileSync(path.join(ROOT, 'docs/commands.md'), 'utf8')));
+});
+
+test('one exact Node runtime is shared by local development, npm and all CI jobs', () => {
+  const version = fs.readFileSync(path.join(ROOT, '.nvmrc'), 'utf8').trim();
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { engines: { node: string } };
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8')) as {
+    packages: Record<string, { engines?: { node?: string } }>;
+  };
+  assert.equal(pkg.engines.node, version);
+  assert.equal(lock.packages[''].engines?.node, version);
+  assert.equal(process.versions.node, version);
+  const npmrc = fs.readFileSync(path.join(ROOT, '.npmrc'), 'utf8');
+  assert.match(npmrc, /^engine-strict=true\s*$/m);
+  const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+  assert.equal((ci.match(/node-version-file: \.nvmrc/g) ?? []).length, 2);
+  assert.doesNotMatch(ci, /node-version:/);
 });

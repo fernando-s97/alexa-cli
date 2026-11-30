@@ -1,5 +1,5 @@
-import { CliError } from './errors';
-import type { ParamType } from './commands';
+import { CliError } from '../../shared/errors';
+import type { ParamType } from '../../application/operations/catalog';
 
 export function coerce(raw: string, type: ParamType, flag: string): unknown {
   try {

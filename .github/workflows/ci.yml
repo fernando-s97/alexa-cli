@@ -14,11 +14,41 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: node scripts/verify-upstream.mjs
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - name: Audit committed dependencies
+        run: |
+          npm ls picomatch
+          npm audit --audit-level=high
+          npm audit signatures
+          npm sbom --sbom-format=cyclonedx > "$RUNNER_TEMP/sbom.json"
+          node -e 'const a=require(process.env.RUNNER_TEMP+"/sbom.json"); console.log("SBOM components:",a.components.length)'
+
+  compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node scripts/verify-upstream.mjs
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test

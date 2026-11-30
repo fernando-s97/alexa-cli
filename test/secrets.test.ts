@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { EXIT_OK } from '../src/errors';
-import { run } from '../src/run';
-import type { AlexaCookieApi } from '../src/types';
+import { EXIT_OK } from '../src/shared/errors';
+import { run } from '../src/adapters/cli/run';
+import type { AlexaCookieApi } from '../src/infrastructure/alexa/types';
 import {
   COOKIE_SENTINEL,
   createHarness,
@@ -67,4 +67,17 @@ test('does not write files or leak ALEXA_REGISTRATION', async () => {
   assert.equal(piped.stderr.text().includes(REFRESH_SENTINEL), false);
   assert.equal(piped.stderr.text().includes('piped-refresh-token-value'), false);
   assert.equal(calls.includes('stop'), true);
+});
+
+test('ordinary result sanitization preserves valid JSON and masks unknown credential fields', async () => {
+  const harness = createHarness({ env: registrationEnv({ refreshToken: 'quote"and\\slash-secret' }) });
+  harness.fake.handlers.set('getDevices', (_args, callback) => callback?.(null, {
+    nested: { refreshToken: 'unknown-new-token', note: 'quote"and\\slash-secret' },
+    value: 42,
+  }));
+  assert.equal(await run(['getDevices'], harness.deps), EXIT_OK);
+  assert.deepEqual(JSON.parse(harness.stdout.text()), {
+    nested: { refreshToken: '[redacted]', note: '[redacted]' },
+    value: 42,
+  });
 });

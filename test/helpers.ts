@@ -2,7 +2,7 @@ import fs from 'fs';
 import http from 'http';
 import https from 'https';
 import path from 'path';
-import type { AlexaCookieApi, AlexaSession, Dependencies } from '../src/types';
+import type { AlexaCookieApi, AlexaSession, Dependencies } from '../src/infrastructure/alexa/types';
 
 export const ROOT = path.resolve(__dirname, '../..');
 

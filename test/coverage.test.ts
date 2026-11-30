@@ -3,8 +3,8 @@ import fs from 'fs';
 import path from 'path';
 import test from 'node:test';
 import AlexaRemote from 'alexa-remote2';
-import { METHOD_ALLOWLIST } from '../src/allowlist';
-import { COMMANDS } from '../src/commands';
+import { METHOD_ALLOWLIST } from '../src/infrastructure/alexa/allowlist';
+import { COMMANDS } from '../src/application/operations/catalog';
 import { installNetworkGuard, ROOT } from './helpers';
 
 installNetworkGuard();
@@ -31,7 +31,7 @@ test('enumerates alexa-remote2 public methods and fails if a method has no comma
   assert.deepEqual(overlap, [], `commands that are also allowlisted: ${overlap.join(', ')}`);
   assert.equal(new Set(COMMANDS.map((command) => command.name)).size, COMMANDS.length);
 
-  const source = fs.readFileSync(path.join(ROOT, 'src/allowlist.ts'), 'utf8');
+  const source = fs.readFileSync(path.join(ROOT, 'src/infrastructure/alexa/allowlist.ts'), 'utf8');
   const lines = source.split('\n');
   for (const [name, reason] of Object.entries(METHOD_ALLOWLIST)) {
     assert.equal(reason.trim().length > 0, true, `${name} needs a reason`);

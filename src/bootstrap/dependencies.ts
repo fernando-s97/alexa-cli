@@ -1,6 +1,6 @@
 import AlexaRemote from 'alexa-remote2';
 import alexaCookie from 'alexa-cookie2';
-import type { AlexaSession, Dependencies } from './types';
+import type { AlexaSession, Dependencies } from '../infrastructure/alexa/types';
 
 export function defaultDependencies(): Dependencies {
   return {

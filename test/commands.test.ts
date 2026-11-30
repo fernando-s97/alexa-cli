@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { COMMANDS, type ParamType } from '../src/commands';
-import { EXIT_AUTH, EXIT_ERROR, EXIT_OK, isAuthError } from '../src/errors';
-import { run } from '../src/run';
+import { COMMANDS, type ParamType } from '../src/application/operations/catalog';
+import { EXIT_AUTH, EXIT_ERROR, EXIT_OK, isAuthError } from '../src/shared/errors';
+import { run } from '../src/adapters/cli/run';
 import {
   COOKIE_SENTINEL,
   createHarness,
@@ -62,7 +62,7 @@ test('invokes each library method with the same parameter names', async () => {
     const argv = [command.name];
     for (const item of command.params) argv.push(`--${item.name}`, sample(item.type));
     const code = await run(argv, harness.deps);
-    assert.equal(code, EXIT_OK, command.name);
+    assert.equal(code, EXIT_OK, command.name + ': ' + harness.stderr.text());
     const call = harness.fake.calls.find((entry) => entry.name === command.name);
     assert.ok(call, command.name);
     assert.deepEqual(
@@ -321,4 +321,59 @@ test('help and usage do not require a credential or call Amazon', async () => {
   assert.match(invalid.stderr.text(), /not valid JSON/);
   assert.equal(invalid.stderr.text().includes(REFRESH_SENTINEL), false);
   assert.equal(invalid.stdout.text(), '');
+});
+
+test('Commander preserves equals syntax, boolean false, globals and JSON by default', async () => {
+  const harness = createHarness();
+  assert.equal(await run([
+    '--amazon-page=amazon.com', 'setDoNotDisturb', '--serialOrName=Kitchen', '--enabled=false',
+  ], harness.deps), 0);
+  assert.deepEqual(userArgs(harness.fake.calls.find(call => call.name === 'setDoNotDisturb')?.args ?? []), ['Kitchen', false]);
+  assert.equal(harness.fake.session._options.amazonPage, 'amazon.com');
+  assert.deepEqual(JSON.parse(harness.stdout.text()), { method: 'setDoNotDisturb' });
+});
+
+test('Commander help, version, invalid flags and pretty output have no unintended side effects', async () => {
+  const version = createHarness({ env: {} });
+  assert.equal(await run(['--version'], version.deps), 0);
+  assert.match(version.stdout.text(), /^\d+\.\d+\.\d+\n$/);
+  assert.deepEqual(version.fake.calls, []);
+  const invalid = createHarness();
+  assert.equal(await run(['getDevices', '--bogus', 'value'], invalid.deps), 1);
+  assert.deepEqual(invalid.fake.calls, []);
+  const missing = createHarness();
+  assert.equal(await run(['getMedia', '--serialOrName', '--amazon-page', 'amazon.com'], missing.deps), 1);
+  assert.deepEqual(missing.fake.calls, []);
+  const pretty = createHarness();
+  assert.equal(await run(['getDevices', '--output-format', 'pretty'], pretty.deps), 0);
+  assert.equal(pretty.stdout.text(), '{\n  "method": "getDevices"\n}\n');
+});
+
+test('the global output option does not shadow the Alexa clock format parameter', async () => {
+  const harness = createHarness();
+  assert.equal(await run(['setClockTimeFormatSetting', '--serialOrName', 'Kitchen', '--format', '24h', '--output-format', 'pretty'], harness.deps), 0);
+  assert.deepEqual(userArgs(harness.fake.calls.find(call => call.name === 'setClockTimeFormatSetting')?.args ?? []), ['Kitchen', '24h']);
+});
+
+test('missing command returns the legacy nonzero exit code without opening a session', async () => {
+  const harness = createHarness({ env: {} });
+  assert.equal(await run([], harness.deps), 1);
+  assert.match(harness.stderr.text(), /getDevices/);
+  assert.deepEqual(harness.fake.calls, []);
+});
+
+test('executable routes noisy upstream diagnostics away from JSON stdout and masks split secrets', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const path = await import('node:path');
+  const { ROOT } = await import('./helpers.js');
+  const result = spawnSync(process.execPath, [
+    '-r', path.join(ROOT, 'dist/test/fake-alexa-preload.js'),
+    path.join(ROOT, 'bin/alexa-cli.js'), 'getDevices',
+  ], { env: { ...process.env, ...registrationEnv() }, encoding: 'utf8', timeout: 10000 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { method: 'getDevices' });
+  assert.match(result.stderr, /SETUP-DIRECT/);
+  assert.match(result.stderr, /SPLIT-SECRET:\[redacted\]/);
+  assert.match(result.stderr, /SETUP-WARN/);
+  assert.equal(result.stderr.includes(REFRESH_SENTINEL), false);
 });
