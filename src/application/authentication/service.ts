@@ -1,0 +1,210 @@
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import type { Configuration, ConfigurationRepository, ConfigurationSnapshot } from '../configuration/contract';
+import { validateStoredRegistration, type RegistrationRecord } from '../credentials/registration';
+import type { CredentialStore } from '../credentials/store';
+import { OperationError, type ErrorCode } from '../../shared/errors';
+
+export interface BrowserAttempt {
+  readonly url: string;
+  readonly registration: Promise<unknown>;
+  close(): Promise<void>;
+}
+
+export interface BrowserLogin {
+  /** Resolves when a private loopback URL is ready; cancellation releases owned resources. */
+  begin(configuration: Configuration, signal: AbortSignal): Promise<BrowserAttempt>;
+}
+
+export type StoreFactory = (configuration: Configuration) => CredentialStore;
+export type VerifyRegistration = (configuration: Configuration, registration: RegistrationRecord, signal: AbortSignal) => Promise<void>;
+type Persisted = { state: 'missing' | 'invalid' } | { state: 'present'; registration: RegistrationRecord };
+export type LoginState = 'starting' | 'pending' | 'verifying' | 'persisting' | 'reconciling' | 'ready' | 'failed' | 'cancelled' | 'expired';
+export type LoginStatus = {
+  id: string;
+  state: LoginState;
+  expiresAt?: number;
+  url?: string;
+  error?: ErrorCode;
+};
+
+interface Attempt {
+  id: string;
+  state: LoginState;
+  expiresAt?: number;
+  url?: string;
+  error?: ErrorCode;
+  controller: AbortController;
+  timer?: ReturnType<typeof setTimeout>;
+  running: boolean;
+  dispatched: boolean;
+  browser?: BrowserAttempt;
+}
+
+function failure(code: ErrorCode, message: string): OperationError { return new OperationError(message, code); }
+function cancellation(attempt: Attempt): void {
+  attempt.controller.signal.throwIfAborted();
+}
+
+async function persisted(store: CredentialStore, signal?: AbortSignal): Promise<Persisted> {
+  try { return await store.read(signal); }
+  catch (err) {
+    if (err instanceof OperationError && err.code === 'CREDENTIAL_INVALID') return { state: 'invalid' };
+    throw err;
+  }
+}
+
+export async function requireConfiguration(repository: ConfigurationRepository): Promise<ConfigurationSnapshot> {
+  const current = await repository.read();
+  if (!current) throw failure('CONFIGURATION_REQUIRED', 'Application setup is required');
+  return current;
+}
+
+/** Login and session acquisition share this repository/store authority; no credential cache. */
+export class RegistrationAuthority {
+  constructor(readonly repository: ConfigurationRepository, readonly store: StoreFactory) {}
+  async read(signal?: AbortSignal): Promise<{ snapshot: ConfigurationSnapshot; registration: RegistrationRecord }> {
+    const snapshot = await requireConfiguration(this.repository);
+    signal?.throwIfAborted();
+    const current = await this.store(snapshot.configuration).read(signal);
+    if (current.state === 'missing') throw failure('CREDENTIAL_MISSING', 'Credential registration is missing; login is required');
+    return { snapshot, registration: current.registration };
+  }
+}
+
+function status(attempt: Attempt): LoginStatus {
+  return {
+    id: attempt.id, state: attempt.state,
+    ...(attempt.expiresAt === undefined ? {} : { expiresAt: attempt.expiresAt }),
+    ...(attempt.state === 'pending' && attempt.url ? { url: attempt.url } : {}),
+    ...(attempt.error ? { error: attempt.error } : {}),
+  };
+}
+
+function safeLoopbackUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.port &&
+        !url.username && !url.password && !url.hash && !url.search && url.pathname === '/') return url.href;
+  } catch { /* no raw URL in errors */ }
+  throw failure('UPSTREAM_ERROR', 'Browser login did not provide a valid loopback URL');
+}
+
+/** One attempt owner per process; storage commit uses the configuration resource reservation. */
+export class AuthenticationService {
+  private active?: Attempt;
+  private cleanupFailed = false;
+  constructor(private readonly authority: RegistrationAuthority,
+              private readonly browser: BrowserLogin,
+              private readonly verify: VerifyRegistration) {}
+
+  getStatus(id?: string): LoginStatus | undefined {
+    const attempt = this.active;
+    return attempt && (!id || id === attempt.id) ? status(attempt) : undefined;
+  }
+
+  async start(): Promise<LoginStatus> {
+    if (this.cleanupFailed) throw failure('UPSTREAM_ERROR', 'Previous browser proxy cleanup failed; restart the process');
+    if (this.active?.running) throw failure('LOGIN_IN_PROGRESS', 'Login is already in progress');
+    const attempt: Attempt = { id: randomUUID(), state: 'starting', running: true,
+      dispatched: false, controller: new AbortController() };
+    this.active = attempt;
+    try {
+      const current = await requireConfiguration(this.authority.repository);
+      cancellation(attempt);
+      const timeout = current.configuration.authentication.timeoutSeconds * 1000;
+      attempt.expiresAt = Date.now() + timeout;
+      attempt.timer = setTimeout(() => this.abort(attempt, 'expired'), timeout);
+      const baseline = await persisted(this.authority.store(current.configuration), attempt.controller.signal);
+      cancellation(attempt);
+      attempt.browser = await this.browser.begin(current.configuration, attempt.controller.signal);
+      // Attach a handler even if readiness validation/cancellation fails.
+      void attempt.browser.registration.catch(() => undefined);
+      cancellation(attempt);
+      attempt.url = safeLoopbackUrl(attempt.browser.url);
+      attempt.state = 'pending';
+      void this.complete(attempt, current, baseline);
+      return status(attempt);
+    } catch (err) {
+      this.fail(attempt, err);
+      await this.finish(attempt);
+      return status(attempt);
+    }
+  }
+
+  cancel(id: string): LoginStatus {
+    const attempt = this.active;
+    if (!attempt || attempt.id !== id) throw failure('INVALID_INPUT', 'Unknown login attempt');
+    this.abort(attempt, 'cancelled');
+    return status(attempt);
+  }
+
+  private abort(attempt: Attempt, state: 'cancelled' | 'expired'): void {
+    if (!attempt.running || attempt.dispatched ||
+        ['ready', 'failed', 'cancelled', 'expired'].includes(attempt.state)) return;
+    attempt.state = state;
+    attempt.controller.abort(failure(state === 'expired' ? 'TIMEOUT' : 'LOGIN_CANCELLED', 'Login attempt ended'));
+  }
+
+  private fail(attempt: Attempt, err: unknown): void {
+    if (attempt.state === 'cancelled' || attempt.state === 'expired') return;
+    attempt.state = 'failed';
+    attempt.error = err instanceof OperationError ? err.code : 'UPSTREAM_ERROR';
+  }
+
+  private async complete(attempt: Attempt, current: ConfigurationSnapshot, baseline: Persisted): Promise<void> {
+    try {
+      if (!attempt.browser) throw failure('INTERNAL_ERROR', 'Browser login is unavailable');
+      const received = await attempt.browser.registration;
+      cancellation(attempt);
+      attempt.state = 'verifying';
+      let candidate: RegistrationRecord;
+      try { candidate = validateStoredRegistration(JSON.stringify(received)); }
+      catch { throw failure('CREDENTIAL_INVALID', 'Browser returned invalid registration'); }
+      await this.verify(current.configuration, candidate, attempt.controller.signal);
+      cancellation(attempt);
+      await this.authority.repository.withCurrent(current.revision, async snapshot => {
+        cancellation(attempt);
+        const store = this.authority.store(snapshot.configuration);
+        const before = await persisted(store, attempt.controller.signal);
+        cancellation(attempt);
+        if (!isDeepStrictEqual(baseline, before)) throw failure('CONFIGURATION_CONFLICT', 'Credentials changed during login');
+        attempt.state = 'persisting';
+        // From this point cancellation cannot imply rollback; reconcile independently.
+        attempt.dispatched = true;
+        if (attempt.timer) clearTimeout(attempt.timer);
+        let uncertain = false;
+        try { uncertain = (await store.write(candidate)).state === 'uncertain'; }
+        catch (err) {
+          if (err instanceof OperationError && err.code === 'CREDENTIAL_STORE_UNAVAILABLE') throw err;
+          uncertain = true;
+        }
+        if (uncertain) attempt.state = 'reconciling';
+        let stored: Persisted;
+        try { stored = await persisted(store); }
+        catch { throw failure('WRITE_UNCERTAIN', 'Credential write could not be verified'); }
+        if (stored.state !== 'present' || !isDeepStrictEqual(candidate, stored.registration)) {
+          throw failure('WRITE_UNCERTAIN', 'Stored credential differs from login result');
+        }
+        // An acknowledgement or matching readback alone is not an authenticated session.
+        await this.verify(snapshot.configuration, stored.registration, new AbortController().signal);
+        attempt.state = 'ready';
+      });
+    } catch (err) { this.fail(attempt, err); }
+    finally { await this.finish(attempt); }
+  }
+
+  private async finish(attempt: Attempt): Promise<void> {
+    if (attempt.timer) clearTimeout(attempt.timer);
+    try { await attempt.browser?.close(); }
+    catch {
+      this.cleanupFailed = true;
+      attempt.state = 'failed';
+      attempt.error = 'UPSTREAM_ERROR';
+    } finally {
+      attempt.running = false;
+      attempt.browser = undefined;
+      attempt.url = undefined;
+    }
+  }
+}
