@@ -42,20 +42,21 @@ $first = $true
 $depth = 0
 $sections = [Security.AccessControl.AccessControlSections]::Owner -bor [Security.AccessControl.AccessControlSections]::Access
 while ($current) {
-  if (++$depth -gt 256) { throw 'path too deep' }
+  $depth += 1
+  if ($depth -gt 256) { exit 11 }
   $attributes = [IO.File]::GetAttributes($current)
-  if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'unsafe path' }
+  if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { exit 12 }
   $isDirectory = ($attributes -band [IO.FileAttributes]::Directory) -ne 0
-  if ((!$first -or $kind -eq 'directory') -and !$isDirectory) { throw 'not a directory' }
-  if ($first -and $kind -eq 'file' -and $isDirectory) { throw 'not a file' }
+  if ((!$first -or $kind -eq 'directory') -and !$isDirectory) { exit 13 }
+  if ($first -and $kind -eq 'file' -and $isDirectory) { exit 13 }
   if ($isDirectory) { $acl = [IO.Directory]::GetAccessControl($current, $sections) }
   else { $acl = [IO.File]::GetAccessControl($current, $sections) }
   $raw = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
-  if ($null -eq $raw.DiscretionaryAcl -or $trusted -notcontains $raw.Owner.Value) { throw 'unsafe owner or DACL' }
+  if ($null -eq $raw.DiscretionaryAcl -or $trusted -notcontains $raw.Owner.Value) { exit 14 }
   foreach ($ace in $raw.DiscretionaryAcl) {
-    if ($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback) { throw 'unsupported ACE' }
+    if ($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback) { exit 15 }
     if ($ace.AceQualifier -eq [Security.AccessControl.AceQualifier]::AccessDenied) { continue }
-    if ($ace.AceQualifier -ne [Security.AccessControl.AceQualifier]::AccessAllowed) { throw 'unsupported ACE' }
+    if ($ace.AceQualifier -ne [Security.AccessControl.AceQualifier]::AccessAllowed) { exit 15 }
     $sid = $ace.SecurityIdentifier.Value
     if ($trusted -contains $sid -or $sid -eq 'S-1-3-4') { continue }
     $inheritOnly = ($ace.AceFlags -band [Security.AccessControl.AceFlags]::InheritOnly) -ne 0
@@ -65,11 +66,11 @@ while ($current) {
     $mask = 0x500D0140
     if ($first -and $kind -eq 'directory') { $mask = 0x500D0156 }
     if ($first -and $kind -eq 'file') { $mask = 0xD00D0157 }
-    if (($ace.AccessMask -band $mask) -ne 0) { throw 'unsafe access grant' }
+    if (($ace.AccessMask -band $mask) -ne 0) { exit 16 }
   }
   $first = $false
   $parent = [IO.Path]::GetDirectoryName($current)
-  if ($parent -eq $current) { throw 'invalid ancestor chain' }
+  if ($parent -eq $current) { exit 17 }
   $current = $parent
 }
 exit 0
@@ -90,7 +91,14 @@ async function verifyWindowsAcl(location: string, kind: 'file' | 'directory'): P
     }, err => {
       if (!err) { resolve(); return; }
       if (err.killed) { reject(new OperationError('Windows ACL inspection timed out', 'CONFIGURATION_UNAVAILABLE')); return; }
-      reject(unavailable());
+      // Fixed diagnostic categories only; never propagate child output, paths or SIDs.
+      const reasons: Record<number, string> = {
+        11: 'path too deep', 12: 'reparse point', 13: 'unexpected entry type',
+        14: 'unsafe owner or DACL', 15: 'unsupported ACE', 16: 'unsafe access grant',
+        17: 'invalid ancestor chain', 1: 'inspection failed',
+      };
+      const reason = typeof err.code === 'number' ? reasons[err.code] : undefined;
+      reject(new OperationError('Windows ACL: ' + (reason ?? 'inspection unavailable'), 'CONFIGURATION_UNAVAILABLE'));
     });
   });
 }
