@@ -25,7 +25,7 @@ void test('pins exact dependency versions and commits the lockfile', () => {
       }
     }
   }
-  assert.match(pkg.devDependencies['@types/node'], /^24\./, 'Node typings must match the supported runtime major');
+  assert.match(pkg.devDependencies['@types/node'], /^22\./, 'Node typings must match the reference runtime major');
   assert.equal(pkg.dependencies['alexa-remote2'], '8.1.1');
   assert.equal(pkg.dependencies['alexa-cookie2'], '5.0.6');
   assert.equal(pkg.dependencies.https, '1.0.0');
@@ -118,7 +118,7 @@ void test('Dependabot upgrades alexa-remote2 and alexa-cookie2 in separate pull 
   assert.match(config.slice(cookie, other), /patterns:\s*\n\s*- alexa-cookie2/);
   assert.match(config.slice(other), /exclude-patterns:[\s\S]*alexa-remote2[\s\S]*alexa-cookie2/);
   assert.match(config.slice(other), /exclude-patterns:[\s\S]*typescript[\s\S]*typescript-eslint[\s\S]*@types\/node/);
-  assert.match(config, /dependency-name: "@types\/node"[\s\S]*">=25\.0\.0"/);
+  assert.match(config, /dependency-name: "@types\/node"[\s\S]*">=23\.0\.0"/);
 });
 
 void test('source does not couple to a secret manager or persist secrets locally', () => {
@@ -184,20 +184,23 @@ void test('generated command reference is synchronized with the registry', () =>
   assert.equal(normalizeEol(generated.stdout), normalizeEol(fs.readFileSync(path.join(ROOT, 'docs/commands.md'), 'utf8')));
 });
 
-void test('one exact Node runtime is shared by local development, npm and all CI jobs', () => {
-  const version = fs.readFileSync(path.join(ROOT, '.nvmrc'), 'utf8').trim();
-  assert.match(version, /^\d+\.\d+\.\d+$/);
+void test('advisory Node minimum and exact CI reference remain distinct', () => {
+  const reference = fs.readFileSync(path.join(ROOT, '.nvmrc'), 'utf8').trim();
+  assert.match(reference, /^22\.\d+\.\d+$/);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { engines: { node: string } };
   const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8')) as {
     packages: Record<string, { engines?: { node?: string } }>;
   };
-  assert.equal(pkg.engines.node, version);
-  assert.equal(lock.packages[''].engines?.node, version);
-  assert.equal(process.versions.node, version);
+  assert.equal(pkg.engines.node, '>=22.13.0');
+  assert.equal(lock.packages[''].engines?.node, pkg.engines.node);
+  const [, minor, patch] = reference.split('.').map(Number);
+  assert.ok(minor > 13 || (minor === 13 && patch >= 0));
   const npmrc = fs.readFileSync(path.join(ROOT, '.npmrc'), 'utf8');
-  assert.match(npmrc, /^engine-strict=true\s*$/m);
+  assert.doesNotMatch(npmrc, /^\s*engine-strict\s*=\s*true\s*$/mi);
+  assert.match(npmrc, /^ignore-scripts=true\s*$/m);
   const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
   assert.equal((ci.match(/node-version-file: \.nvmrc/g) ?? []).length, 2);
+  assert.equal((ci.match(/Verify exact reference runtime in CI/g) ?? []).length, 2);
   assert.doesNotMatch(ci, /node-version:/);
 });
 
