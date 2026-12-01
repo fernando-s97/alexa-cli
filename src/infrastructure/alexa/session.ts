@@ -3,7 +3,7 @@ import os from 'os';
 import type { RegistrationRecord } from '../../application/credentials/registration';
 import { AuthExpiredError, OperationError, isAuthError } from '../../shared/errors';
 import type { AlexaSession } from './types';
-import { isAmazonPage, isAmazonServiceUrl } from './config';
+import { isAmazonPage, isAmazonServiceUrl } from '../../shared/amazon-endpoints';
 import { guardAlexaTransport } from './transport-guard';
 
 const load = createRequire(__filename);
