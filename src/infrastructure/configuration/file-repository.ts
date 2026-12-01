@@ -44,7 +44,7 @@ while ($current) {
   if ((!$first -or $kind -eq 'directory') -and !$item.PSIsContainer) { throw 'not a directory' }
   if ($first -and $kind -eq 'file' -and $item.PSIsContainer) { throw 'not a file' }
   $acl = Get-Acl -LiteralPath $current
-  $raw = New-Object Security.AccessControl.RawSecurityDescriptor($acl.GetSecurityDescriptorBinaryForm(), 0)
+  $raw = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
   if ($null -eq $raw.DiscretionaryAcl -or $trusted -notcontains $raw.Owner.Value) { throw 'unsafe owner or DACL' }
   foreach ($ace in $raw.DiscretionaryAcl) {
     if ($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback) { throw 'unsupported ACE' }
