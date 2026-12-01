@@ -5,93 +5,73 @@ import path from 'node:path';
 import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { ROOT, REFRESH_SENTINEL, COOKIE_SENTINEL, registrationEnv } from './helpers';
+import { ROOT, REFRESH_SENTINEL, COOKIE_SENTINEL, provisionFixture } from './helpers';
 
-const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8').replace(/\r\n/g, '\n');
+const entry = path.join(ROOT, 'bin/alexa-cli.js');
+const preload = path.join(ROOT, 'dist/test/onboarding-preload.js');
 
-function snippet(name: string): string {
-  const match = new RegExp('<!-- onboarding:' + name + ' -->\\n' + '\x60\x60\x60[^\\n]*\\n([\\s\\S]*?)\\n' + '\x60\x60\x60\\n<!-- /onboarding:' + name + ' -->').exec(readme);
-  assert.ok(match, 'missing executable onboarding snippet: ' + name);
-  return match[1];
-}
-
-const shells = process.platform === 'win32'
-  ? [{ executable: 'pwsh', args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command'], name: 'powershell' }]
-  : (process.platform === 'darwin' ? ['bash', 'zsh'] : ['bash']).map(executable => ({
-      executable, args: ['-c'], name: 'posix',
-    }));
-
-for (const shell of shells) {
-  test('README onboarding succeeds and masks fixture registration in ' + shell.executable, () => {
-    const result = spawnSync(shell.executable, [...shell.args, snippet(shell.name)], {
-      cwd: ROOT,
-      env: { ...process.env, ...registrationEnv(), NODE_OPTIONS: '--require=./dist/test/onboarding-preload.js' },
-      encoding: 'utf8',
-      timeout: 20000,
-    });
-    assert.equal(result.error, undefined);
-    assert.equal(result.status, 0, result.stderr);
-    const lines = result.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
-    assert.deepEqual(lines, [true, { method: 'getDevices' }]);
-    assert.match(result.stderr, /127\.0\.0\.1:4321/);
-    for (const secret of [REFRESH_SENTINEL, COOKIE_SENTINEL]) {
-      assert.equal(result.stdout.includes(secret), false);
-      assert.equal(result.stderr.includes(secret), false);
+test('executable setup, browser callback and read-only CLI operation use external commands', { timeout: 120000 }, () => {
+  const fixture = provisionFixture(false, false);
+  const call = (args: string[], input?: string, fail = false) => spawnSync(process.execPath,
+    ['-r', preload, entry, '--config', fixture.location, ...args],
+    { cwd: ROOT, env: { ...process.env, ...(fail ? { ALEXA_TEST_LOGIN_FAIL: '1' } : {}) }, input, encoding: 'utf8', timeout: 30000 });
+  try {
+    const setup = call(['setup'], JSON.stringify(fixture.configuration));
+    assert.equal(setup.status, 0, setup.stderr);
+    assert.equal(fs.existsSync(fixture.storage), false);
+    const login = call(['login']);
+    assert.equal(login.status, 0, login.stderr);
+    assert.equal(JSON.parse(login.stdout).state, 'ready');
+    assert.match(login.stderr, /127\.0\.0\.1:4321/);
+    const devices = call(['getDevices']);
+    assert.equal(devices.status, 0, devices.stderr);
+    assert.deepEqual(JSON.parse(devices.stdout), { method: 'getDevices' });
+    const previous = fs.readFileSync(fixture.storage, 'utf8');
+    const failed = call(['login'], undefined, true);
+    assert.notEqual(failed.status, 0);
+    assert.equal(fs.readFileSync(fixture.storage, 'utf8'), previous);
+    for (const result of [setup, login, devices, failed]) {
+      assert.equal((result.stdout + result.stderr).includes(REFRESH_SENTINEL), false);
+      assert.equal((result.stdout + result.stderr).includes(COOKIE_SENTINEL), false);
     }
-  });
+  } finally { fixture.cleanup(); }
+});
 
-  test('README failed login clears stale registration and never invokes operations in ' + shell.executable, () => {
-    const probe = shell.name === 'powershell'
-      ? '\nif (Test-Path Env:ALEXA_REGISTRATION) { exit 42 } else { exit 0 }'
-      : '\nif [ "${ALEXA_REGISTRATION+x}" = x ]; then exit 42; else exit 0; fi';
-    const result = spawnSync(shell.executable, [...shell.args, snippet(shell.name) + probe], {
-      cwd: ROOT,
-      env: { ...process.env, ...registrationEnv(), ALEXA_TEST_LOGIN_FAIL: '1', NODE_OPTIONS: '--require=./dist/test/onboarding-preload.js' },
-      encoding: 'utf8',
-      timeout: 20000,
-    });
-    assert.equal(result.error, undefined);
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), '');
-    assert.match(result.stderr, /Login failed; retry before continuing/);
-    assert.doesNotMatch(result.stderr, /CALL-getDevices|CALL-checkAuthentication/);
-    assert.equal(result.stderr.includes(REFRESH_SENTINEL), false);
-  });
-}
-
-test('README absolute-path MCP configuration discovers tools and authenticates against the fixture', { timeout: 20000 }, async () => {
-  type Template = { mcpServers: { alexa: { command: string; args: string[]; env?: unknown } } };
-  for (const name of ['mcp-posix', 'mcp-windows']) {
-    const template = (JSON.parse(snippet(name)) as Template).mcpServers.alexa;
-    assert.equal(template.args.length, 2);
-    assert.equal(template.args[1], '--mcp');
-    assert.equal(template.env, undefined);
-    assert.match(template.args[0], /bin\/alexa-cli\.js$/);
-    assert.ok(template.command);
-  }
-  const template = (JSON.parse(snippet(process.platform === 'win32' ? 'mcp-windows' : 'mcp-posix')) as Template).mcpServers.alexa;
-  const registration = registrationEnv().ALEXA_REGISTRATION;
-  assert.ok(registration);
+test('executable stdio MCP discovers and authenticates against external command fixture', { timeout: 120000 }, async () => {
+  const fixture = provisionFixture(true, false);
+  const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [path.join(ROOT, 'bin/alexa-cli.js'), ...template.args.slice(1)],
-    cwd: ROOT,
-    env: { ALEXA_REGISTRATION: registration, NODE_OPTIONS: '--require=./dist/test/onboarding-preload.js' },
-    stderr: 'pipe',
+    args: ['-r', preload, entry, '--mcp', '--config', fixture.location],
+    cwd: ROOT, env, stderr: 'pipe',
   });
   const client = new Client({ name: 'onboarding-mcp-fixture', version: '0.0.0' });
   try {
     await client.connect(transport);
-    const listed = await client.listTools();
-    assert.ok(listed.tools.some(tool => tool.name === 'getDevices'));
-    assert.ok(listed.tools.some(tool => tool.name === 'checkAuthentication'));
-    assert.ok(!listed.tools.some(tool => tool.name === 'login'));
-    const auth = await client.callTool({ name: 'checkAuthentication', arguments: {} });
-    assert.deepEqual(auth.structuredContent, { result: true });
-    const devices = await client.callTool({ name: 'getDevices', arguments: {} });
+    const names = async () => (await client.listTools()).tools.map(t => t.name).sort();
+    const before = await names();
+    assert.ok(before.includes('login'));
+    assert.ok(before.includes('getDevices'));
+    const missing = await client.callTool({ name: 'getDevices' });
+    assert.equal(missing.isError, true);
+    assert.equal(missing.structuredContent, undefined);
+    const login = await client.callTool({ name: 'login' });
+    assert.notEqual(login.isError, true);
+    const attempt = (login.structuredContent as { result?: { id: string } } | undefined)?.result;
+    assert.ok(attempt?.id);
+    let ready = false;
+    const deadline = Date.now() + 30000;
+    while (Date.now() < deadline) {
+      const status = await client.callTool({ name: 'get_auth_status', arguments: { attemptId: attempt.id } });
+      const state = (status.structuredContent as { result?: { state?: string } } | undefined)?.result?.state;
+      if (state === 'ready') { ready = true; break; }
+      if (state === 'failed' || state === 'cancelled' || state === 'expired') break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, true);
+    const devices = await client.callTool({ name: 'getDevices' });
     assert.deepEqual(devices.structuredContent, { result: { method: 'getDevices' } });
     assert.equal(JSON.stringify(devices).includes(REFRESH_SENTINEL), false);
-  } finally {
-    await client.close();
-  }
+    assert.deepEqual(await names(), before);
+  } finally { await client.close(); fixture.cleanup(); }
 });

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EXIT_OK } from '../src/shared/errors';
-import { run } from '../src/adapters/cli/run';
 import type { AlexaCookieApi } from '../src/infrastructure/alexa/types';
 import {
   COOKIE_SENTINEL,
@@ -9,13 +8,14 @@ import {
   installNetworkGuard,
   PRIVATE_KEY_SENTINEL,
   REFRESH_SENTINEL,
-  registrationEnv,
+  registration,
+  runFixture as run,
   trackWrites,
 } from './helpers';
 
 installNetworkGuard();
 
-test('does not write files or leak ALEXA_REGISTRATION', async () => {
+test('does not write credential files or leak registration', async () => {
   const tracked = await trackWrites(async () => {
     const success = createHarness();
     success.fake.handlers.set('getDevices', (_args, callback) => {
@@ -35,7 +35,7 @@ test('does not write files or leak ALEXA_REGISTRATION', async () => {
         calls.push('generate');
         callback(new Error('Please open http://127.0.0.1:9/ with your browser'), null);
         setImmediate(() => {
-          callback(null, { refreshToken: 'piped-refresh-token-value', localCookie: 'session=piped' });
+          callback(null, { refreshToken: 'piped-refresh-token-value', localCookie: 'session=piped; csrf=fixture', csrf: 'fixture' });
         });
       },
       stopProxyServer(callback) {
@@ -43,7 +43,7 @@ test('does not write files or leak ALEXA_REGISTRATION', async () => {
         callback?.();
       },
     };
-    const piped = createHarness({ env: registrationEnv(), alexaCookie: cookie });
+    const piped = createHarness({ alexaCookie: cookie });
     const loginCode = await run(['login'], piped.deps);
 
     return { success, successCode, failure, failureCode, piped, loginCode, calls };
@@ -66,11 +66,13 @@ test('does not write files or leak ALEXA_REGISTRATION', async () => {
   assert.equal(piped.stdout.text().includes(REFRESH_SENTINEL), false);
   assert.equal(piped.stderr.text().includes(REFRESH_SENTINEL), false);
   assert.equal(piped.stderr.text().includes('piped-refresh-token-value'), false);
+  assert.equal(piped.stdout.text().includes('piped-refresh-token-value'), false);
+  assert.equal(JSON.parse(piped.stdout.text()).state, 'ready');
   assert.equal(calls.includes('stop'), true);
 });
 
 test('ordinary result sanitization preserves valid JSON and masks unknown credential fields', async () => {
-  const harness = createHarness({ env: registrationEnv({ refreshToken: 'quote"and\\slash-secret' }) });
+  const harness = createHarness({ registration: registration({ refreshToken: 'quote"and\\slash-secret' }) });
   harness.fake.handlers.set('getDevices', (_args, callback) => callback?.(null, {
     nested: { refreshToken: 'unknown-new-token', note: 'quote"and\\slash-secret' },
     value: 42,

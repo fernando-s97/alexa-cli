@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { COMMANDS, type ParamType } from '../src/application/operations/catalog';
 import { EXIT_AUTH, EXIT_ERROR, EXIT_OK, isAuthError } from '../src/shared/errors';
-import { run } from '../src/adapters/cli/run';
 import {
   COOKIE_SENTINEL,
   createHarness,
   installNetworkGuard,
   PRIVATE_KEY_SENTINEL,
   REFRESH_SENTINEL,
-  registrationEnv,
+  registration,
+  fixtureConfiguration,
+  provisionFixture,
+  runFixture as run,
 } from './helpers';
 
 installNetworkGuard();
@@ -227,43 +229,20 @@ test('defaults to amazon.com.br and pt-BR', async () => {
   assert.equal(harness.fake.session._options.logger, undefined);
 });
 
-test('flags and env override amazon page and language', async () => {
-  const fromEnv = createHarness({
-    env: {
-      ...registrationEnv(),
-      ALEXA_AMAZON_PAGE: 'amazon.co.uk',
-      ALEXA_ACCEPT_LANGUAGE: 'en-GB',
-    },
-  });
-  assert.equal(await run(['getUsersMe'], fromEnv.deps), EXIT_OK);
-  assert.equal(fromEnv.fake.session._options.amazonPage, 'amazon.co.uk');
-  assert.equal(fromEnv.fake.session._options.acceptLanguage, 'en-GB');
-  assert.equal(fromEnv.fake.session.baseUrl, 'alexa.amazon.co.uk');
-
-  const fromFlag = createHarness({
-    env: {
-      ...registrationEnv(),
-      ALEXA_AMAZON_PAGE: 'amazon.de',
-      ALEXA_ACCEPT_LANGUAGE: 'de-DE',
-    },
-  });
-  assert.equal(
-    await run(['--amazon-page', 'amazon.com', '--accept-language', 'en-US', 'getHousehold'], fromFlag.deps),
-    EXIT_OK,
-  );
-  assert.equal(fromFlag.fake.session._options.amazonPage, 'amazon.com');
-  assert.equal(fromFlag.fake.session._options.acceptLanguage, 'en-US');
-
-  const fromRegistration = createHarness({
-    env: registrationEnv({ amazonPage: 'amazon.com.mx' }),
-  });
-  assert.equal(await run(['getUsersMe'], fromRegistration.deps), EXIT_OK);
-  assert.equal(fromRegistration.fake.session._options.amazonPage, 'amazon.com.mx');
-  assert.equal(fromRegistration.fake.session.baseUrl, 'alexa.amazon.com.mx');
+test('configured Amazon region and language are authoritative', async () => {
+  const harness = createHarness({ configuration: fixtureConfiguration('amazon.co.uk', 'en-GB'),
+    registration: registration({ amazonPage: 'amazon.com.mx' }) });
+  assert.equal(await run(['getUsersMe'], harness.deps), EXIT_OK);
+  assert.equal(harness.fake.session._options.amazonPage, 'amazon.co.uk');
+  assert.equal(harness.fake.session._options.acceptLanguage, 'en-GB');
+  assert.equal(harness.fake.session.baseUrl, 'alexa.amazon.co.uk');
+  const obsolete = createHarness();
+  assert.equal(await run(['--amazon-page', 'amazon.com', 'getDevices'], obsolete.deps), EXIT_ERROR);
+  assert.deepEqual(obsolete.fake.calls, []);
 });
 
 test('does not refresh or rotate credentials', async () => {
-  const harness = createHarness({ env: registrationEnv({ logger: 'must-not-be-used' }) });
+  const harness = createHarness({ registration: registration({ logger: 'must-not-be-used' }) });
   assert.equal(await run(['getDevices'], harness.deps), EXIT_OK);
   const blocked = harness.fake.calls.filter((call) =>
     call.name === 'refreshCookie' || call.name === 'generateCookie' || call.name === 'init',
@@ -310,13 +289,13 @@ test('help and usage do not require a credential or call Amazon', async () => {
   assert.match(commandHelp.stderr.text(), /--command/);
   assert.deepEqual(commandHelp.fake.calls, []);
 
-  const missing = createHarness({ env: {} });
+  const missing = createHarness({ registration: null });
   assert.equal(await run(['getDevices'], missing.deps), EXIT_AUTH);
   assert.match(missing.stderr.text(), /Credential registration is missing/);
   assert.equal(missing.stdout.text(), '');
   assert.deepEqual(missing.fake.calls, []);
 
-  const invalid = createHarness({ env: { ALEXA_REGISTRATION: `${REFRESH_SENTINEL} {` } });
+  const invalid = createHarness({ registration: 'invalid' });
   assert.equal(await run(['getDevices'], invalid.deps), EXIT_AUTH);
   assert.match(invalid.stderr.text(), /Credential registration is invalid/);
   assert.equal(invalid.stderr.text().includes(REFRESH_SENTINEL), false);
@@ -324,9 +303,9 @@ test('help and usage do not require a credential or call Amazon', async () => {
 });
 
 test('Commander preserves equals syntax, boolean false, globals and JSON by default', async () => {
-  const harness = createHarness();
+  const harness = createHarness({ configuration: fixtureConfiguration('amazon.com', 'en-US') });
   assert.equal(await run([
-    '--amazon-page=amazon.com', 'setDoNotDisturb', '--serialOrName=Kitchen', '--enabled=false',
+    '--json', 'setDoNotDisturb', '--serialOrName=Kitchen', '--enabled=false',
   ], harness.deps), 0);
   assert.deepEqual(userArgs(harness.fake.calls.find(call => call.name === 'setDoNotDisturb')?.args ?? []), ['Kitchen', false]);
   assert.equal(harness.fake.session._options.amazonPage, 'amazon.com');
@@ -355,25 +334,26 @@ test('the global output option does not shadow the Alexa clock format parameter'
   assert.deepEqual(userArgs(harness.fake.calls.find(call => call.name === 'setClockTimeFormatSetting')?.args ?? []), ['Kitchen', '24h']);
 });
 
-test('missing command returns the legacy nonzero exit code without opening a session', async () => {
+test('missing command displays help without opening a session', async () => {
   const harness = createHarness({ env: {} });
-  assert.equal(await run([], harness.deps), 1);
+  assert.equal(await run([], harness.deps), 0);
   assert.match(harness.stderr.text(), /getDevices/);
   assert.deepEqual(harness.fake.calls, []);
 });
 
-test('executable routes noisy upstream diagnostics away from JSON stdout and masks split secrets', async () => {
+test('executable suppresses untrusted upstream diagnostics and keeps JSON stdout', async () => {
   const { spawnSync } = await import('node:child_process');
   const path = await import('node:path');
   const { ROOT } = await import('./helpers.js');
-  const result = spawnSync(process.execPath, [
-    '-r', path.join(ROOT, 'dist/test/fake-alexa-preload.js'),
-    path.join(ROOT, 'bin/alexa-cli.js'), 'getDevices',
-  ], { env: { ...process.env, ...registrationEnv() }, encoding: 'utf8', timeout: 10000 });
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), { method: 'getDevices' });
-  assert.match(result.stderr, /SETUP-DIRECT/);
-  assert.match(result.stderr, /SPLIT-SECRET:\[redacted\]/);
-  assert.match(result.stderr, /SETUP-WARN/);
-  assert.equal(result.stderr.includes(REFRESH_SENTINEL), false);
+  const fixture = provisionFixture();
+  try {
+    const result = spawnSync(process.execPath, [
+      '-r', path.join(ROOT, 'dist/test/fake-alexa-preload.js'),
+      path.join(ROOT, 'bin/alexa-cli.js'), '--config', fixture.location, 'getDevices',
+    ], { env: process.env, encoding: 'utf8', timeout: 30000 });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), { method: 'getDevices' });
+    assert.doesNotMatch(result.stdout + result.stderr, /SETUP-DIRECT|SPLIT-SECRET|SETUP-WARN/);
+    assert.equal((result.stdout + result.stderr).includes(REFRESH_SENTINEL), false);
+  } finally { fixture.cleanup(); }
 });

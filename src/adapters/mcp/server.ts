@@ -1,53 +1,63 @@
 import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { COMMANDS, commandHelp } from '../../application/operations/catalog';
-import type { AuthorizationPolicy } from '../../security/authorization';
-import { createOperationExecutor } from '../../bootstrap/execution';
-import { inputShape } from '../../application/operations/schema';
-import { secretsFromEnv } from '../../security/redact';
-import { installDiagnosticRouting } from '../stdio/diagnostics';
+import { OPERATIONS } from '../../application/administration/operations';
+import { commandHelp } from '../../application/operations/catalog';
+import { createApplicationRuntime, type ApplicationRuntime, type RuntimeOptions } from '../../bootstrap/runtime';
 import type { Dependencies } from '../../infrastructure/alexa/types';
+import { errorPayload } from '../stdio/errors';
+import { installQuietOutput } from '../stdio/output';
 
-export const LOGIN_AGAIN = 'Authentication expired or invalid. Run alexa-cli login again, provision the new registration externally, and restart the MCP server.';
-
-export function createMcpServer(deps: Dependencies, policy?: AuthorizationPolicy): McpServer {
+export function createMcpServer(deps: Dependencies, options: Omit<RuntimeOptions, 'transport'> = {},
+                                 supplied?: ApplicationRuntime): McpServer {
   const server = new McpServer({ name: 'alexa-cli', version: '0.1.0' });
-  const executor = createOperationExecutor(deps, new Map(), undefined, { transport: 'mcp', policy });
-  for (const command of COMMANDS) {
-    if (!command.exposure.mcp) continue;
-    server.registerTool(
-      command.name,
-      {
-        description: command.description + '\n' + commandHelp(command).trim(),
-        inputSchema: inputShape(command),
-        outputSchema: { result: command.output },
-        annotations: command.effects,
-      },
-      async (args: Record<string, unknown>) => {
-        const result = await executor.execute(command.name, args);
-        if (result.ok) return {
-          content: [{ type: 'text' as const, text: result.json }],
-          structuredContent: { result: z.json().parse(JSON.parse(result.json)) },
-        };
-        const message = result.kind === 'authentication' ? LOGIN_AGAIN : result.message;
-        return { isError: true, content: [{ type: 'text' as const, text: message }], structuredContent: { error: { code: result.code, message } } };
-      },
-    );
+  const runtime = supplied ?? createApplicationRuntime(deps, { ...options, transport: 'mcp' });
+  for (const operation of OPERATIONS) {
+    if ('exposure' in operation && !operation.exposure.mcp) continue;
+    server.registerTool(operation.name, {
+      description: operation.description + ('exposure' in operation ? '\n' + commandHelp(operation).trim() : ''),
+      inputSchema: operation.input.shape,
+      outputSchema: { result: operation.output },
+      annotations: operation.effects,
+    }, async (args: Record<string, unknown>) => {
+      const result = await runtime.execute(operation.name, args);
+      if (result.ok) {
+        const value = z.json().parse(JSON.parse(result.json));
+        return { content: [{ type: 'text' as const, text: result.json }], structuredContent: { result: value } };
+      }
+      // SDK v1 requires the success-only outputSchema; execution failures are
+      // application JSON in TextContent, without structuredContent.
+      return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify(errorPayload(result)) }] };
+    });
   }
+  server.server.onclose = () => { void runtime.shutdown().catch(() => undefined); };
   return server;
 }
 
-export async function startMcp(deps: Dependencies): Promise<void> {
-  const routing = installDiagnosticRouting(secretsFromEnv(deps.env));
-  const server = createMcpServer(deps);
+export async function startMcp(deps: Dependencies, configPath?: string): Promise<void> {
+  const routing = installQuietOutput();
+  const runtime = createApplicationRuntime(deps, { configPath, transport: 'mcp' });
+  const server = createMcpServer(deps, {}, runtime);
   const transport = new StdioServerTransport(process.stdin, routing.output);
+  let closing: Promise<void> | undefined;
+  const onSignal = () => { void finish(true).catch(() => undefined); };
+  const finish = (closeTransport: boolean): Promise<void> => {
+    if (closing) return closing;
+    closing = Promise.resolve().then(async () => {
+      process.off('SIGINT', onSignal);
+      process.off('SIGTERM', onSignal);
+      process.off('exit', routing.restore);
+      try {
+        if (closeTransport) await server.close();
+        await runtime.shutdown();
+      } finally { await routing.finish(); }
+    });
+    return closing;
+  };
+  server.server.onclose = () => { void finish(false).catch(() => undefined); };
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
   process.once('exit', routing.restore);
-  try {
-    await server.connect(transport);
-  } catch (err) {
-    process.off('exit', routing.restore);
-    routing.restore();
-    throw err;
-  }
+  try { await server.connect(transport); }
+  catch (err) { await finish(true); throw err; }
 }

@@ -37,7 +37,4 @@ export interface Dependencies {
   env: NodeJS.ProcessEnv;
   stdout: NodeJS.WritableStream;
   stderr: NodeJS.WritableStream;
-  stdoutIsTTY: boolean;
-  /** Stream login treats as the process stdout. Defaults to process.stdout. */
-  processStdout?: NodeJS.WritableStream;
 }

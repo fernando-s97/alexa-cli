@@ -48,16 +48,6 @@ export function redact(text: string, secrets: readonly string[]): string {
   return out;
 }
 
-export function secretsFromEnv(env: NodeJS.ProcessEnv): string[] {
-  const raw = env.ALEXA_REGISTRATION;
-  if (!raw) return [];
-  try {
-    return collectSecrets(JSON.parse(raw), raw);
-  } catch {
-    return raw.length >= MIN_SECRET_LENGTH ? [raw] : [];
-  }
-}
-
 /** Work on parsed JSON values, never replace bytes inside serialized JSON. */
 export function redactJson(value: unknown, secrets: readonly string[]): unknown {
   if (typeof value === 'string') return redact(value, secrets);

@@ -69,7 +69,7 @@ export function createExecutor<S>({ transport, policy = defaultPolicy, sessions,
         } else detail = errorText(err);
         return { ok: false, kind: 'operation', code, message: redact(detail, sessions.knownSecrets()) };
       } finally {
-        if (active) sessions.release?.(active);
+        if (active) sessions.release(active);
       }
     },
   };

@@ -51,15 +51,14 @@ test('the cookie override still parses cookie headers', () => {
 test('documents install, login, examples, and exit codes', () => {
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   assert.match(readme, /npm ci --ignore-scripts/);
-  assert.match(readme, /ALEXA_REGISTRATION/);
-  assert.match(readme, /protected credential consumer/);
-  assert.match(readme, /human interaction/);
-  assert.match(readme, /external secret store/i);
-  assert.doesNotMatch(readme, /bws secret edit|BWS_ACCESS_TOKEN|Bitwarden/i);
-  assert.match(readme, /Restart the server after a new login/);
-  assert.match(readme, /picomatch/);
-  assert.match(readme, /--proxy-port/);
-  assert.match(readme, /ALEXA_PROXY_PORT/);
+  assert.match(readme, /external credential store/i);
+  assert.match(readme, /config status/);
+  assert.match(readme, /config validate/);
+  assert.match(readme, /config update/);
+  assert.match(readme, /get_auth_status/);
+  assert.match(readme, /cancel_login/);
+  assert.match(readme, /ALEXA_CONFIG_PATH/);
+  assert.doesNotMatch(readme, /ALEXA_REGISTRATION/);
   assert.match(readme, /str:20/);
   assert.match(readme, /amazon\.com\.br/);
   assert.match(readme, /pt-BR/);
@@ -113,7 +112,7 @@ test('source does not couple to a secret manager or persist secrets locally', ()
 
 test('the executable help text does not touch the network', () => {
   const env = { ...process.env };
-  delete env.ALEXA_REGISTRATION;
+  delete env.ALEXA_CONFIG_PATH;
   const result = spawnSync(process.execPath, [path.join(ROOT, 'bin/alexa-cli.js'), '--help'], {
     encoding: 'utf8',
     env,
