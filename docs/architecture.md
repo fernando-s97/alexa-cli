@@ -1,108 +1,79 @@
-# Architecture, security and migration
+# V1 architecture and security
 
-Source of product requirements: [issue #13](https://github.com/fernando-s97/alexa-cli/issues/13). The [ADR](adr/0001-shared-local-execution.md) records decisions and verification evidence. This document describes the implementation, not a claim that every upstream response shape is formally specified.
+[ADR 0002](adr/0002-configuration-and-authentication.md) is authoritative for configuration, credentials and authentication. [ADR 0001](adr/0001-shared-local-execution.md) records the original shared core and historical choices; conflicting decisions are superseded. [Issue #17](https://github.com/fernando-s97/alexa-cli/issues/17) tracks implementation gates.
 
-## Context and boundaries
+## Ownership and dependency boundaries
 
 ```mermaid
 flowchart TD
-  Person[Human] --> CLI
-  Script[Deterministic script] --> CLI
-  Agent[LLM host] --> MCP[MCP stdio]
-  CLI --> App[Local application]
-  MCP --> App
-  Store[Consumer-owned credential store] --> Launcher[Trusted launcher]
-  Launcher --> App
-  App --> Amazon[Amazon Alexa services]
+  CLI[CLI / Commander] --> App[Shared application runtime]
+  MCP[MCP / stdio] --> App
+  App --> Policy[Input and authorization]
+  App --> Config[Configuration repository port]
+  App --> Store[Credential store port]
+  App --> Auth[Explicit login service]
+  App --> Sessions[Derived session manager]
+  Auth --> Browser[Temporary loopback browser adapter]
+  Sessions --> Alexa[Verified Alexa session and gateway]
+  Config --> File[Private nonsecret configuration file]
+  Store --> Commands[Consumer-provisioned native executables]
+  Commands --> Backend[Consumer-selected external store]
 ```
 
-The process is local; outbound Amazon requests are remote. Explicit browser registration is a CLI-only bootstrap. No credential storage, implicit login, background refresh, HTTP application API, or remote MCP server.
+Bootstrap injects infrastructure into application-owned ports. No service locator, HTTP MCP, provider SDK, default secret backend, credential file, global coordinator or host-specific adapter. CLI and MCP use one operation registry and authorization vocabulary. The user-approved default grants all reviewed capabilities, including configuration writes and login; the policy can be narrowed by trusted embedding. Transport identity is not user identity.
 
-```mermaid
-flowchart TB
-  Bootstrap[Bootstrap] --> Inbound[CLI / MCP adapters]
-  Bootstrap --> Infra[Infrastructure]
-  Inbound --> Core[Application executor and operation contracts]
-  Infra --> Ports[Application-owned generic ports]
-  Core --> Ports
-  Core --> Policy[Security and shared errors]
-```
-
-## Operation execution and contracts
+## Operation and login lifecycle
 
 ```mermaid
 sequenceDiagram
-  participant T as CLI or MCP adapter
+  participant T as CLI or MCP
   participant E as Executor
-  participant P as Policy
-  participant S as Session Manager
-  participant G as Gateway
-  T->>E: Operation ID and decoded input
-  E->>E: Validate canonical Zod schema
-  E->>P: Check exposure and capability
-  alt Invalid or denied
-    E-->>T: Safe error; no session/network call
-  else Allowed
-    E->>S: Acquire lazy authenticated session
-    S-->>E: Opaque session
-    E->>G: Invoke classified upstream operation
-    G-->>E: Result or error
-    E->>E: Redact, validate JSON output, encode
-    E-->>T: Shared result/error
-  end
+  participant C as Configuration authority
+  participant R as External registration
+  participant S as Session manager
+  participant A as Alexa gateway
+  T->>E: Operation + input
+  E->>E: Validate and authorize
+  E->>C: Read current revision
+  E->>R: Read authoritative registration
+  E->>S: Acquire matching derived session
+  S->>A: Verify on initialization
+  E->>A: Invoke once
+  A-->>E: Result or failure
+  E->>E: Sanitize and release session lease
+  E-->>T: Safe result/error
 ```
 
-The default grants the 23 reviewed capability groups across 117 operations. Exposure, permission and effect metadata are distinct. The operation registry is the single source for the CLI, MCP and command reference. The upstream library exposes heterogeneous results, so the canonical output contract is a broad JSON value, not invented method-specific types. The MCP structured object envelope is additive; text JSON remains compatible. Read-only and destructive/idempotency annotations are conservative and must not be treated as enforcement.
+Matching config revisions and semantic registrations coalesce initialization. Rotation retires old sessions without invalidating newer ones; already-started operations can finish under their acquired lease. No long-lived credential-store cache. No implicit login or replay of dispatched mutations. A local timeout cannot guarantee remote cancellation.
 
-## Session and error lifecycle
+Explicit login is process-local: start, pending browser callback, verify, persist, read back/reconcile, verify again, ready or terminal failure. The private loopback URL is not a remotely accessible service. CLI waits; MCP returns an attempt ID and supports status and cancellation. The config reservation checks revision and baseline credential before dispatch. Cancellation after dispatch reconciles rather than claiming rollback. Independent stores/paths and noncooperating external writers are outside this consistency guarantee. No daemon or durable login attempt.
 
-```mermaid
-stateDiagram-v2
-  [*] --> Idle
-  Idle --> Initializing: allowed operation
-  Initializing --> Ready: success
-  Initializing --> Idle: rejected or timed out
-  Ready --> Ready: successful operation
-  Ready --> Idle: recognized authentication rejection
-  Ready --> Ready: operation timeout, no automatic retry
-```
+## Configuration and credential boundary
 
-One CLI invocation creates its own executor; an MCP process shares one. Initialization is single-flight. An older rejected promise cannot invalidate a newer session. A 30-second wait limit does not cancel or roll back a remote mutation. Concurrent requests can overlap; callers must not assume remote ordering or exactly-once execution. Upstream cancellation and lifecycle guarantees are limited by alexa-remote2.
+One nonsecret versioned document per selected absolute path. Setup cannot overwrite, update is conditional, status/validate never write or run credential commands. File publication uses a resource-local reservation, private same-directory temporary file and atomic rename. Unsafe POSIX ownership, permissions, ancestors/links and Windows DACLs are rejected. Process-death recovery fails closed; stop all writers before removing an orphan reservation. No automatic stale lock break, network filesystem guarantee or full power-loss durability claim.
 
-The credential provider accepts supplied registration; it is not a storage interface. Authorization policy is injectable from trusted embedding code and checks validated input. Transport identity alone does not authenticate a local principal.
+The native executable receives literal argv and bounded stdin/stdout/stderr. Reader exit zero plus whitespace means missing; valid JSON means present. Writer acknowledgement is insufficient: readback and upstream verification are required. Uncertain effects never trigger blind retry. Only permitted environment names are inherited. Executable configuration is a privileged capability, not a sandbox. Backend tokens and provider authorization remain with the consumer.
+
+## Output and error contracts
+
+Canonical operation inputs and broad JSON output schemas avoid inventing undocumented method-specific upstream types. Administrative operations have classified schemas and permissions. CLI success is JSON stdout, errors are safe JSON stderr (0 success, 2 authentication, 1 other); help is stderr. MCP success includes required structured result plus JSON text; execution failure is isError:true with JSON TextContent only. Recovery metadata distinguishes known pre-dispatch effects from unknown outcomes. SDK-level protocol errors remain separate. Untrusted upstream console and stream diagnostics are suppressed; results use field/value redaction. Arbitrary unknown secrets cannot be recognized reliably.
 
 ## Threat model
 
-| Threat / boundary | Mitigation | Residual risk |
+| Threat | Control | Residual risk |
 | --- | --- | --- |
-| Secret disclosure through ordinary output | Structural credential field masking and known-value redaction | Arbitrary unknown secrets or unrecognized diagnostics may escape heuristics |
-| Credential exposure through explicit login | Non-TTY export, protected consumer, no secret argv, loopback proxy | Consumer owns safe sink and external storage |
-| Arbitrary destination | Approved Amazon retail domains, both service endpoints and pinned transport destination validation | Future upstream behavior and real region compatibility require review |
-| Untrusted tool arguments | Strict canonical schema, fixed operation catalog, no shell interpolation | Opaque upstream JSON inputs have limited semantic validation |
-| Privilege escalation | Explicit known permission and exposure checked per invocation | Same-user code/credential access bypasses in-process enforcement |
-| Destructive/opaque operation | Conservative metadata, no automatic retry, full default policy explicitly documented | Host or consumer is responsible for additional approvals and isolation |
-| Dependency compromise | Exact pins, lockfile, ignore-scripts, audits, signatures, CI and upstream review | Automated verification is not a complete source audit |
-| Unofficial Amazon integration | Encapsulated session and callback details, mocked regression tests | Upstream API changes may invalidate behavior |
+| Registration leak | No raw export or credential environment ingestion; bounded subprocess channels; no application secret files; redaction/suppressed diagnostics | Trusted provider and same-user code may access secrets |
+| Arbitrary executable | Explicit config:write capability, absolute native executable and literal args, restricted inherited env | Trusted operator must select trustworthy executables; no sandbox |
+| Config overwrite or path redirection | Conditional atomic publication, revision checks, native permissions and link checks | Noncooperating writers, same-user/admin access, unsupported filesystems |
+| Concurrent or stale login | Local ownership, revision reservation, baseline compare, readback, verify | Generic external store has no CAS; independent writers not coordinated |
+| Unexpected remote effects | Explicit authentication, validate/authorize before effects, no mutation replay | Remote requests may outlive local timeout; no rollback |
+| Destination abuse | Approved Amazon domains, both service endpoints checked, pinned transport validation | Upstream changes require review |
+| Tool privilege escalation | Known permission and exposure required; input cannot claim authority | Host approvals and OS isolation belong to consumer |
+| Dependency compromise | Exact pins, ignore-scripts, audit, targeted upstream source verification | Not a complete transitive source audit |
+| Unofficial integration | Encapsulated upstream behavior, fixtures and separate live consumer gate | Amazon may change authentication or response semantics |
 
-## Migration and rollback
+The pinned upstream httpsGetCall wrapper suppresses automatic 503/throttling retries and validates effective host. Callback HTTP status fidelity is limited; recognizable rate-limit bodies are rejected. Upstream refresh is disabled; short-lived bearer token acquisition is distinct. Stop is best effort and does not cancel arbitrary in-flight requests.
 
-1. Retain the previous commit or release and lockfile; do not copy registration into a repository.
-2. Select the exact Node.js 24.22.3 runtime declared in .nvmrc and install with npm ci --ignore-scripts. Future runtime upgrades change .nvmrc and both package engine entries together.
-3. Validate help, command flags, JSON results, exit codes, MCP list/call, and externally provisioned registration against fixtures.
-4. Verify region selection, strict object/array parameter inputs, new 30-second wait limits and structured MCP envelope. Keep existing --format semantics; human output uses --output-format.
-5. If a regression occurs, stop MCP, revert the refactor commit(s) through a reviewed change, reinstall the previous exact lockfile and rebuild. Restart with existing externally provisioned credentials if still valid.
-6. Never assume that a software rollback reverses an Alexa operation already sent to Amazon.
+## Verification and recovery
 
-## QA evidence and limitations
-
-See [QA and acceptance evidence](qa.md). Run lint, typecheck, tests and audit gates on the exact revision under review. No real Alexa credentials or destructive live operations are needed. Test catalog completeness, input validation, authorization, session reuse, protocol framing, structured output, secret sanitization, config precedence, and login cleanup. Do not label broad JSON schemas as fully specified upstream API response contracts. Platform-specific host configuration and real account behavior require separate environment-specific verification.
-
-### Stable internal error codes
-
-The shared execution boundary distinguishes INVALID_INPUT, UNKNOWN_OPERATION, FORBIDDEN, CREDENTIAL_MISSING, CREDENTIAL_INVALID, AUTH_EXPIRED, INVALID_CONFIG, TIMEOUT, OUTPUT_INVALID, UPSTREAM_ERROR and INTERNAL_ERROR. Legacy CLI exit codes and error text remain; MCP execution errors include an additive structured error with code and safe message (SDK-level validation errors remain protocol-defined). Local abort signals prevent late provider resolution from starting a new session and stop processing late callback responses; they cannot cancel arbitrary remote requests.
-
-CLI and MCP share process-scoped diagnostic routing: original stdout is reserved for results/protocol, complete diagnostic lines are redacted before stderr, oversized lines are dropped, and ordinary CLI output is flushed before exit. Unknown secret content and logs without recognized values remain a residual risk. Login is an explicit special export path.
-
-### Pinned transport source review
-
-The upstream `httpsGetCall` implementation retries 503 and throttling responses unless `flags.isRetry` is set. The gateway's session initialization installs a narrow wrapper that validates the effective host, sets that flag, and rejects recognizable top-level rate-limit error payloads. Both websiteApiUrl and alexaApiUrl are checked before storing upstream endpoints. The upstream implementation does not expose all HTTP response status codes through its callback; a JSON error body can still be reported as a normal result. The wrapper does not claim complete HTTP status fidelity or remote cancellation. Registration refresh is disabled; short-lived bearer access-token acquisition inside the upstream library is distinct. Session invalidation calls the upstream stop method best-effort (clears refresh timer/push connection, not in-flight HTTP requests).
+[QA](qa.md), [WP1](wp1-configuration-credentials.md), [WP2](wp2-authentication-sessions.md), [consumer acceptance](wp5-consumer-acceptance.md). Exact Node 24.22.3, Linux/macOS/Windows. A source rollback must restore the matching lockfile and rebuild; stop running processes first. Rollback cannot undo an already-dispatched Alexa operation or external credential write. No earlier public contract or migration shim is required. No release or deployment is implied.
