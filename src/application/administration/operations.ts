@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ConfigurationService, type ConfigurationSnapshot } from '../configuration/contract';
+import { ConfigurationService, ConfigurationValidationError, type ConfigurationSnapshot } from '../configuration/contract';
 import { AuthenticationService, RegistrationAuthority } from '../authentication/service';
 import type { RegistrationRecord } from '../credentials/registration';
 import type { ExecutionResult } from '../executor';
@@ -103,23 +103,28 @@ export function createAdministrativeExecutor({ config, authority, authentication
               const attempt = authentication.getStatus(value.attemptId);
               return attempt ? success(attempt) : administrativeFailure('INVALID_INPUT');
             }
-            const configuration = await config.status();
             const attempt = authentication.getStatus();
-            let credentials = 'unknown', session = 'not_initialized';
-            if (configuration.state === 'ready') {
+            let configuration = 'missing', credentials = 'unknown', session = 'not_initialized';
+            let snapshot: ConfigurationSnapshot | undefined;
+            try { snapshot = await authority.repository.read(); }
+            catch (err) {
+              if (!(err instanceof ConfigurationValidationError)) throw err;
+              configuration = 'invalid';
+            }
+            if (snapshot) {
+              configuration = 'ready';
               try {
-                const source = await authority.read();
-                credentials = 'present';
-                session = sessionStatus(source);
+                const stored = await authority.store(snapshot.configuration).read();
+                credentials = stored.state;
+                if (stored.state === 'present') session = sessionStatus({ snapshot, registration: stored.registration });
               } catch (err) {
                 if (!(err instanceof OperationError)) throw err;
-                if (err.code === 'CREDENTIAL_MISSING') credentials = 'missing';
-                else if (err.code === 'CREDENTIAL_INVALID') credentials = 'invalid';
+                if (err.code === 'CREDENTIAL_INVALID') credentials = 'invalid';
                 else if (err.code === 'CREDENTIAL_STORE_UNAVAILABLE') credentials = 'unavailable';
                 else throw err;
               }
             }
-            return success({ configuration: configuration.state, credentials, session, ...(attempt ? { attempt } : {}) });
+            return success({ configuration, credentials, session, ...(attempt ? { attempt } : {}) });
           }
         }
       } catch (err) {

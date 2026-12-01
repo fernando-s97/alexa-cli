@@ -75,10 +75,10 @@ export class AlexaBrowserLogin implements BrowserLogin {
           const match = /Please open (http:\/\/127\.0\.0\.1:\d{1,5}\/?)(?=\s|$)/.exec(error.message);
           if (!match) { fail(failed()); return; }
           try {
-            const url = new URL(match[1]);
-            if (!url.port || url.hostname !== PROXY_BIND) { fail(failed()); return; }
+            const port = Number(/:(\d{1,5})\/?$/.exec(match[1])?.[1]);
+            if (!Number.isInteger(port) || port < 1 || port > 65535) { fail(failed()); return; }
             announced = true;
-            ready.resolve(url.href);
+            ready.resolve('http://' + PROXY_BIND + ':' + port + '/');
           } catch { fail(failed()); }
           return;
         }

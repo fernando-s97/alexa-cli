@@ -32,10 +32,21 @@ export interface ApplicationRuntime extends OperationExecutor {
 
 /** Runtime owns exactly one configuration and credential authority per process. */
 export function createApplicationRuntime(deps: Pick<Dependencies, 'createAlexaRemote' | 'alexaCookie' | 'env'>, options: RuntimeOptions): ApplicationRuntime {
-  const repository = options.repository ?? new FileConfigurationRepository(resolveConfigurationPath({
-    explicit: options.configPath, env: deps.env,
+  const environment = { ...deps.env };
+  let selected = options.repository;
+  const resolve = () => selected ??= new FileConfigurationRepository(resolveConfigurationPath({
+    explicit: options.configPath, env: environment,
   }));
-  const authority = new RegistrationAuthority(repository, options.store ?? (config => new CommandCredentialStore(config.credentialStore, deps.env)));
+  // Discovery/help never resolve or inspect configuration; the first authorized
+  // application effect fixes one repository identity for the process.
+  const repository: ConfigurationRepository = {
+    get location() { return resolve().location; },
+    read: () => resolve().read(),
+    create: configuration => resolve().create(configuration),
+    replace: (revision, configuration) => resolve().replace(revision, configuration),
+    withCurrent: (revision, action) => resolve().withCurrent(revision, action),
+  };
+  const authority = new RegistrationAuthority(repository, options.store ?? (config => new CommandCredentialStore(config.credentialStore, environment)));
   const configuration = new ConfigurationService(repository, isFullyQualifiedPath);
   const authentication = new AuthenticationService(authority, options.browser ?? new AlexaBrowserLogin(deps.alexaCookie),
     options.verify ?? ((config, registration, signal) => verifyRegistration(deps.createAlexaRemote, config, registration, signal)));

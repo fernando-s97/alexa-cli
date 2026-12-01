@@ -98,11 +98,9 @@ function status(attempt: Attempt): LoginStatus {
 }
 
 function safeLoopbackUrl(value: string): string {
-  try {
-    const url = new URL(value);
-    if (url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.port &&
-        !url.username && !url.password && !url.hash && !url.search && url.pathname === '/') return url.href;
-  } catch { /* no raw URL in errors */ }
+  const match = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/?$/.exec(value);
+  const port = Number(match?.[1]);
+  if (match && Number.isInteger(port) && port >= 1 && port <= 65535) return 'http://127.0.0.1:' + port + '/';
   throw failure('UPSTREAM_ERROR', 'Browser login did not provide a valid loopback URL');
 }
 
