@@ -9,7 +9,5 @@ export function defaultDependencies(): Dependencies {
     env: process.env,
     stdout: process.stdout,
     stderr: process.stderr,
-    stdoutIsTTY: process.stdout.isTTY === true,
-    processStdout: process.stdout,
   };
 }

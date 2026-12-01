@@ -51,15 +51,14 @@ test('the cookie override still parses cookie headers', () => {
 test('documents install, login, examples, and exit codes', () => {
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   assert.match(readme, /npm ci --ignore-scripts/);
-  assert.match(readme, /ALEXA_REGISTRATION/);
-  assert.match(readme, /protected credential consumer/);
-  assert.match(readme, /human interaction/);
-  assert.match(readme, /external secret store/i);
-  assert.doesNotMatch(readme, /bws secret edit|BWS_ACCESS_TOKEN|Bitwarden/i);
-  assert.match(readme, /Restart the server after a new login/);
-  assert.match(readme, /picomatch/);
-  assert.match(readme, /--proxy-port/);
-  assert.match(readme, /ALEXA_PROXY_PORT/);
+  assert.match(readme, /external credential store/i);
+  assert.match(readme, /config status/);
+  assert.match(readme, /config validate/);
+  assert.match(readme, /config update/);
+  assert.match(readme, /get_auth_status/);
+  assert.match(readme, /cancel_login/);
+  assert.match(readme, /ALEXA_CONFIG_PATH/);
+  assert.doesNotMatch(readme, /ALEXA_REGISTRATION/);
   assert.match(readme, /str:20/);
   assert.match(readme, /amazon\.com\.br/);
   assert.match(readme, /pt-BR/);
@@ -99,11 +98,13 @@ test('Dependabot upgrades alexa-remote2 and alexa-cookie2 in separate pull reque
   assert.match(config, /dependency-name: "@types\/node"[\s\S]*">=25\.0\.0"/);
 });
 
-test('source does not couple to a secret manager or file writes', () => {
+test('source does not couple to a secret manager or persist secrets locally', () => {
   const files = sourceFiles(path.join(ROOT, 'src'));
   const source = files.map(name => fs.readFileSync(name, 'utf8')).join('\n');
   assert.doesNotMatch(source, /bitwarden|@bitwarden|keytar|aws-sdk|@aws-sdk|secret-manager|1password/i);
-  assert.doesNotMatch(source, /writeFile|appendFile|createWriteStream/);
+  const outsideConfigurationRepository = files.filter(name => name !== path.join(ROOT, 'src', 'infrastructure', 'configuration', 'file-repository.ts'))
+    .map(name => fs.readFileSync(name, 'utf8')).join('\n');
+  assert.doesNotMatch(outsideConfigurationRepository, /writeFile|appendFile|createWriteStream/);
   assert.doesNotMatch(source, /createServer|SSEServerTransport|StreamableHTTPServerTransport/);
   assert.equal(source.includes('.refreshAlexaCookie('), false);
   assert.match(source, /StdioServerTransport/);
@@ -111,7 +112,7 @@ test('source does not couple to a secret manager or file writes', () => {
 
 test('the executable help text does not touch the network', () => {
   const env = { ...process.env };
-  delete env.ALEXA_REGISTRATION;
+  delete env.ALEXA_CONFIG_PATH;
   const result = spawnSync(process.execPath, [path.join(ROOT, 'bin/alexa-cli.js'), '--help'], {
     encoding: 'utf8',
     env,
@@ -175,4 +176,20 @@ test('one exact Node runtime is shared by local development, npm and all CI jobs
   const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
   assert.equal((ci.match(/node-version-file: \.nvmrc/g) ?? []).length, 2);
   assert.doesNotMatch(ci, /node-version:/);
+});
+
+test('V1 source has no legacy credential ingress or raw export adapter', () => {
+  const files = sourceFiles(path.join(ROOT, 'src'));
+  for (const file of files) {
+    const source = fs.readFileSync(file, 'utf8');
+    // Only deliberate rejection of the old environment name is permitted.
+    if (file.endsWith(path.join('configuration', 'contract.ts')) ||
+        file.endsWith(path.join('credentials', 'command-store.ts'))) continue;
+    assert.doesNotMatch(source, /ALEXA_REGISTRATION|ALEXA_AMAZON_PAGE|ALEXA_PROXY_PORT|ALEXA_ACCEPT_LANGUAGE|stdoutIsTTY|EnvironmentCredentialProvider/, file);
+  }
+  for (const obsolete of ['bootstrap/execution.ts', 'infrastructure/alexa/login.ts',
+    'infrastructure/alexa/config.ts', 'infrastructure/credentials/environment-provider.ts',
+    'adapters/cli/argv.ts', 'adapters/stdio/diagnostics.ts']) {
+    assert.equal(fs.existsSync(path.join(ROOT, 'src', obsolete)), false, obsolete);
+  }
 });

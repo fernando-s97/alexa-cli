@@ -1,0 +1,99 @@
+import type { BrowserAttempt, BrowserLogin } from '../../application/authentication/service';
+import type { Configuration } from '../../application/configuration/contract';
+import { OperationError } from '../../shared/errors';
+import type { AlexaCookieApi } from './types';
+
+const PROXY_BIND = '127.0.0.1';
+const failed = () => new OperationError('Alexa browser login failed', 'UPSTREAM_ERROR');
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+function stopProxy(cookie: AlexaCookieApi): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (error?: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(failed()); else resolve();
+    };
+    const timer = setTimeout(() => finish(failed()), 5000);
+    try { cookie.stopProxyServer(finish); } catch { finish(failed()); }
+  });
+}
+
+/** Adapts the pinned upstream double callback to a cancellable browser attempt. */
+export class AlexaBrowserLogin implements BrowserLogin {
+  private active = false;
+  constructor(private readonly cookie: AlexaCookieApi) {}
+
+  async begin(configuration: Configuration, signal: AbortSignal): Promise<BrowserAttempt> {
+    signal.throwIfAborted();
+    if (this.active) throw new OperationError('Login is already in progress', 'LOGIN_IN_PROGRESS');
+    this.active = true;
+    const ready = deferred<string>();
+    const result = deferred<unknown>();
+    // The result can fail before the service receives the ready attempt.
+    void result.promise.catch(() => undefined);
+    let announced = false, settled = false, closed = false;
+    let closing: Promise<void> | undefined;
+
+    const fail = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      ready.reject(error);
+      result.reject(error);
+    };
+    const abort = () => fail(new OperationError('Login attempt ended', 'LOGIN_CANCELLED'));
+    const close = () => {
+      if (closing) return closing;
+      closed = true;
+      signal.removeEventListener('abort', abort);
+      fail(new OperationError('Login attempt closed', 'LOGIN_CANCELLED'));
+      closing = stopProxy(this.cookie).then(() => { this.active = false; });
+      // A failed cleanup retains exclusive ownership; never start another proxy.
+      return closing;
+    };
+    signal.addEventListener('abort', abort, { once: true });
+
+    try {
+      const { amazon, authentication } = configuration;
+      this.cookie.generateAlexaCookie(undefined, undefined, {
+        amazonPage: amazon.region, acceptLanguage: amazon.language,
+        amazonPageProxyLanguage: amazon.language.replace(/-/g, '_'),
+        proxyOnly: true, setupProxy: true, proxyOwnIp: PROXY_BIND, proxyListenBind: PROXY_BIND,
+        proxyPort: authentication.proxyPort ?? 0, proxyLogLevel: 'silent', deviceAppName: 'alexa-cli',
+      }, (error, value) => {
+        if (settled || closed || signal.aborted) return;
+        if (error && /Please open http:\/\//.test(error.message)) {
+          if (announced) return;
+          const match = /Please open (http:\/\/127\.0\.0\.1:\d{1,5}\/?)(?=\s|$)/.exec(error.message);
+          if (!match) { fail(failed()); return; }
+          try {
+            const port = Number(/:(\d{1,5})\/?$/.exec(match[1])?.[1]);
+            if (!Number.isInteger(port) || port < 1 || port > 65535) { fail(failed()); return; }
+            announced = true;
+            ready.resolve('http://' + PROXY_BIND + ':' + port + '/');
+          } catch { fail(failed()); }
+          return;
+        }
+        if (error || !announced || !value || typeof value !== 'object') { fail(failed()); return; }
+        settled = true;
+        result.resolve(value);
+      });
+    } catch { fail(failed()); }
+    try {
+      const url = await ready.promise;
+      signal.throwIfAborted();
+      return { url, registration: result.promise, close };
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  }
+}

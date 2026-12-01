@@ -1,5 +1,5 @@
 import { OperationError } from '../../shared/errors';
-import { isAmazonHost } from './config';
+import { isAmazonHost } from '../../shared/amazon-endpoints';
 import type { AlexaSession } from './types';
 
 /**
