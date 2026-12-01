@@ -64,7 +64,7 @@ Explicit registration bootstrap is CLI-only. Internal credential, raw transport 
 ## Compatibility and consequences
 
 - Preserve flat CLI and MCP operation names, existing flags, default compact JSON, stderr diagnostics/help, exit codes 0/1/2 and exact `--mcp` entry point; `mcp` is an additive alias.
-- Node 24.22.3 LTS is the single supported runtime, pinned in .nvmrc and package engines. All OS jobs use the same version. npm engine-strict rejects mismatched installs; a regression test verifies consistency. Commander itself requires >=22.12.0, but that is not the project runtime policy. `--output-format pretty` is additive and does not collide with the existing operation-specific `--format` flag.
+- Runtime policy: see the 2026-12-01 superseding decision below. `--output-format pretty` is additive and does not collide with the existing operation-specific `--format` flag.
 - CLI object/array parameters reject arbitrary JSON primitives, in alignment with the prior MCP contract.
 - Restrict Amazon domain/endpoint inputs and transport destinations; enforce the independent wait limits and suppress hidden retries. These are intentional security/compatibility changes.
 - MCP structured result/error envelopes and annotations are additive; legacy JSON text is retained.
@@ -76,6 +76,12 @@ Explicit registration bootstrap is CLI-only. Internal credential, raw transport 
 
 Review the compatibility changes and residual risks before merging. No live Amazon account, real devices, publication, deployment or merge was used. Complete transitive source audit and real host/account validation are not established by fixture tests or registry signatures.
 
-### Runtime standardization (owner decision, 2026-11-30)
+### Runtime standardization (historical owner decision, 2026-11-30; superseded below)
 
 The owner requested one Node version. Pin 24.22.3 (Krypton LTS, November 11 security release: https://nodejs.org/en/blog/release/v24.22.3). Node 24 has already passed the previous Linux compatibility job and remains supported until April 2028; Node 26 is a newer LTS but has not been exercised in this repository. Keep OS coverage while removing the multi-version runtime matrix. Future security updates must update the exact pins together and pass CI. The existing @types/node 22 package is a conservative compile-time API surface, not a second runtime; its upgrade belongs to dependency review rather than this runtime-only change.
+
+### Runtime compatibility and reference support (owner policy, 2026-12-01)
+
+[Issue #26](https://github.com/fernando-s97/alexa-cli/issues/26) supersedes the earlier exact-engine/engine-strict policy. The selected candidate reference is Node 22.23.5, pinned in .nvmrc and checked by normal CI on Linux, macOS and Windows. The package declares >=22.13.0 as an advisory lower bound; consumer settings and dependency engines may still restrict installation. Outside the exact reference, use is best effort, not supported/certified. No version-only runtime blockade. Keep ignore-scripts and all independent security checks. Review security patches and lifecycle at each update; use a patched runtime rather than an old lower-bound release for ordinary operation.
+
+Evidence: [runtime spike](https://github.com/fernando-s97/alexa-cli/actions/runs/46751946344) passed on Linux 22.13.0 and Linux/Windows 22.23.5; macOS pending at the time of this proposal. [npm lockfile and typings preflight](https://github.com/fernando-s97/alexa-cli/actions/runs/46752868672) passed with Node 22 typings on Linux. The old policy-specific tests were excluded only from the spikes, not from normal CI. The production candidate requires a full clean CI run with updated tests and exact reference on all three platforms. A clean installed-artifact test remains a WP8/WP9 gate. No additional major is promised.
