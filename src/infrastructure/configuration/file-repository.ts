@@ -20,8 +20,13 @@ function invalidRevision(info: Stats): string {
     [info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs].join(':')).digest('hex');
 }
 
-function snapshot(configuration: Configuration): ConfigurationSnapshot {
-  return { configuration, revision: createHash('sha256').update(JSON.stringify(configuration)).digest('hex') };
+function snapshot(configuration: Configuration, info: Stats): ConfigurationSnapshot {
+  // A replacement of identical content is still a new publication. Bind revisions
+  // to filesystem identity/metadata as well as the validated nonsecret value.
+  const revision = createHash('sha256')
+    .update([info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs, info.birthtimeMs].join(':'))
+    .update(JSON.stringify(configuration)).digest('hex');
+  return { configuration, revision };
 }
 
 
@@ -129,15 +134,25 @@ async function safeParent(directory: string): Promise<void> {
   const uid = process.getuid?.();
   // Canonical ancestor chain: permit system-owned sticky temporary directories,
   // but reject other writable or untrusted directories. Same-user code is trusted.
-  let current = await realpath(directory);
-  for (;;) {
-    const info = await lstat(current);
-    if (!info.isDirectory() || (info.uid !== uid && info.uid !== 0)) throw unavailable();
-    if ((info.mode & 0o022) && !(info.mode & 0o1000)) throw unavailable();
-    const parent = path.dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
+  // Check the lexical chain too: realpath alone hides a redirectable ancestor.
+  // Root-owned OS links (e.g. macOS /var) are permitted only with trusted parents.
+  const checkChain = async (start: string, lexical: boolean): Promise<void> => {
+    let current = start;
+    for (;;) {
+      const info = await lstat(current);
+      if (info.isSymbolicLink()) {
+        if (!lexical || info.uid !== 0) throw unavailable();
+      } else {
+        if (!info.isDirectory() || (info.uid !== uid && info.uid !== 0)) throw unavailable();
+        if ((info.mode & 0o022) && !(info.mode & 0o1000)) throw unavailable();
+      }
+      const parent = path.dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
+  };
+  await checkChain(directory, true);
+  await checkChain(await realpath(directory), false);
   if (entry.uid !== uid || (entry.mode & 0o022)) throw unavailable();
 }
 
@@ -179,7 +194,122 @@ export class FileConfigurationRepository implements ConfigurationRepository {
           if (!bytesRead) break;
           used += bytesRead;
         }
-        if (used > MAX_BYTES) throw new ConfigurationValidationError(['$'], revision);
+        if (used > MAX_BYTES) throw new ConfigurationValidationError([': unknown;
+        try { data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, used))); }
+        catch { throw new ConfigurationValidationError(['$'], revision); }
+        try { return snapshot(parseConfiguration(data, isFullyQualifiedPath), after); }
+        catch (err) {
+          if (err instanceof ConfigurationValidationError) throw new ConfigurationValidationError(err.fields, revision);
+          throw err;
+        }
+      } finally { await handle.close(); }
+    } catch (err) {
+      if (err instanceof OperationError) throw err;
+      throw unavailable();
+    }
+  }
+
+  async create(configuration: Configuration): Promise<ConfigurationSnapshot> {
+    const validated = parseConfiguration(configuration, isFullyQualifiedPath);
+    return this.exclusive(async () => {
+      if (await this.read()) throw conflict();
+      return this.publish(validated);
+    });
+  }
+
+  async replace(expectedRevision: string, configuration: Configuration): Promise<ConfigurationSnapshot> {
+    const validated = parseConfiguration(configuration, isFullyQualifiedPath);
+    return this.exclusive(async () => {
+      let revision: string | undefined;
+      try { revision = (await this.read())?.revision; }
+      catch (err) {
+        if (!(err instanceof ConfigurationValidationError)) throw err;
+        revision = err.revision;
+      }
+      if (!revision) throw required();
+      if (revision !== expectedRevision) throw conflict();
+      return this.publish(validated);
+    });
+  }
+
+  async withCurrent<T>(expectedRevision: string, action: (current: ConfigurationSnapshot) => Promise<T>): Promise<T> {
+    return this.exclusive(async () => {
+      const current = await this.read();
+      if (!current) throw required();
+      if (current.revision !== expectedRevision) throw conflict();
+      return action(current);
+    });
+  }
+
+  private async exclusive<T>(action: () => Promise<T>): Promise<T> {
+    const directory = path.dirname(this.location);
+    const reservation = this.location + '.lock';
+    try {
+      // Validate the existing ancestor before creating any new directory.
+      let existing = directory;
+      for (;;) {
+        try { await lstat(existing); break; }
+        catch (err) {
+          if (code(err) !== 'ENOENT') throw err;
+          const parent = path.dirname(existing);
+          if (parent === existing) throw err;
+          existing = parent;
+        }
+      }
+      await safeParent(existing);
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      if (existing !== directory) await safeParent(directory);
+      // Local resource reservation only. Never break a stale reservation automatically:
+      // after an abrupt process death, an operator can remove it after stopping writers.
+      await mkdir(reservation, { mode: 0o700 });
+      if (process.platform === 'win32') {
+        try { await verifyWindowsAcl(reservation, 'directory'); }
+        catch (err) { try { await rmdir(reservation); } catch { /* fail closed */ } throw err; }
+      }
+    } catch (err) {
+      if (code(err) === 'EEXIST') throw conflict();
+      if (err instanceof OperationError) throw err;
+      throw unavailable();
+    }
+    try { return await action(); }
+    finally {
+      // If cleanup fails, fail closed on the next write; do not blindly remove a replacement.
+      try { await rmdir(reservation); } catch { /* documented manual recovery */ }
+    }
+  }
+
+  private async publish(configuration: Configuration): Promise<ConfigurationSnapshot> {
+    const value = JSON.stringify(configuration, null, 2) + '\n';
+    if (Buffer.byteLength(value) > MAX_BYTES) throw new ConfigurationValidationError(['$']);
+    const temporary = this.location + '.' + randomUUID() + '.tmp';
+    let created = false;
+    try {
+      const handle = await open(temporary, 'wx', 0o600);
+      created = true;
+      let written: Stats;
+      try {
+        if (process.platform === 'win32') await verifyWindowsAcl(temporary, 'file');
+        await handle.writeFile(value, 'utf8'); await handle.sync();
+        written = await handle.stat();
+      }
+      finally { await handle.close(); }
+      await rename(temporary, this.location);
+      created = false;
+      const published = await lstat(this.location);
+      if (published.dev !== written.dev || published.ino !== written.ino) throw conflict();
+      return snapshot(configuration, published);
+    } catch (err) {
+      if (err instanceof OperationError) throw err;
+      throw unavailable();
+    }
+    finally {
+      if (created) { try { await rm(temporary); } catch { /* never report raw path/error */ } }
+    }
+  }
+}
+], revision);
+        const after = await handle.stat();
+        if (invalidRevision(after) !== revision) throw conflict();
         let data: unknown;
         try { data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, used))); }
         catch { throw new ConfigurationValidationError(['$'], revision); }

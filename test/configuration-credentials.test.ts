@@ -69,6 +69,19 @@ test('configuration setup is explicit and validated, revision conflicts do not o
   if (process.platform !== 'win32') assert.equal((await lstat(location)).mode & 0o077, 0);
 }));
 
+test('identical-value publications invalidate stale revisions and prevent ABA replacement', async () => inFixture(async dir => {
+  const repository = new FileConfigurationRepository(path.join(dir, 'config.json'));
+  const service = new ConfigurationService(repository, isFullyQualifiedPath);
+  const first = await service.setup(config());
+  const second = await service.update(first.revision, config('amazon.com'));
+  const third = await service.update(second.revision, config());
+  assert.notEqual(third.revision, first.revision);
+  const fourth = await service.update(third.revision, config());
+  assert.notEqual(fourth.revision, third.revision);
+  assert.equal((await repository.read())?.revision, fourth.revision);
+  await assert.rejects(service.update(first.revision, config('amazon.de')), hasCode('CONFIGURATION_CONFLICT'));
+}));
+
 test('invalid persisted config can be replaced with its safe opaque revision', async () => inFixture(async dir => {
   const location = path.join(dir, 'config.json');
   await writeFile(location, '{"unexpected":"SYNTHETIC-ONLY"}', { mode: 0o600 });
@@ -193,6 +206,21 @@ test('unsafe config permissions and links fail closed on POSIX', { skip: process
   await assert.rejects(service.status(), hasCode('CONFIGURATION_UNAVAILABLE'));
   await assert.rejects(service.setup(config()), hasCode('CONFIGURATION_UNAVAILABLE'));
   assert.equal(await readFile(target, 'utf8'), '{}');
+}));
+
+test('POSIX rejects user-owned symlink ancestors even when the target is private', {
+  skip: process.platform === 'win32' || process.getuid?.() === 0,
+}, async () => inFixture(async dir => {
+  const real = path.join(dir, 'real');
+  await mkdir(real, { mode: 0o700 });
+  const inner = path.join(real, 'inner');
+  await mkdir(inner, { mode: 0o700 });
+  const location = path.join(inner, 'config.json');
+  await new ConfigurationService(new FileConfigurationRepository(location), isFullyQualifiedPath).setup(config());
+  const alias = path.join(dir, 'alias');
+  await symlink(real, alias);
+  const repository = new FileConfigurationRepository(path.join(alias, 'inner', 'config.json'));
+  await assert.rejects(repository.read(), hasCode('CONFIGURATION_UNAVAILABLE'));
 }));
 
 test('Windows native ACLs reject unsafe grants and directory junctions', { skip: process.platform !== 'win32' }, async () => inFixture(async dir => {
