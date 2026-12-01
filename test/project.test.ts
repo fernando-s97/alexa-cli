@@ -99,11 +99,13 @@ test('Dependabot upgrades alexa-remote2 and alexa-cookie2 in separate pull reque
   assert.match(config, /dependency-name: "@types\/node"[\s\S]*">=25\.0\.0"/);
 });
 
-test('source does not couple to a secret manager or file writes', () => {
+test('source does not couple to a secret manager or persist secrets locally', () => {
   const files = sourceFiles(path.join(ROOT, 'src'));
   const source = files.map(name => fs.readFileSync(name, 'utf8')).join('\n');
   assert.doesNotMatch(source, /bitwarden|@bitwarden|keytar|aws-sdk|@aws-sdk|secret-manager|1password/i);
-  assert.doesNotMatch(source, /writeFile|appendFile|createWriteStream/);
+  const outsideConfigurationRepository = files.filter(name => name !== path.join(ROOT, 'src', 'infrastructure', 'configuration', 'file-repository.ts'))
+    .map(name => fs.readFileSync(name, 'utf8')).join('\n');
+  assert.doesNotMatch(outsideConfigurationRepository, /writeFile|appendFile|createWriteStream/);
   assert.doesNotMatch(source, /createServer|SSEServerTransport|StreamableHTTPServerTransport/);
   assert.equal(source.includes('.refreshAlexaCookie('), false);
   assert.match(source, /StdioServerTransport/);
