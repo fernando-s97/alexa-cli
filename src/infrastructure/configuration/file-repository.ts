@@ -59,13 +59,20 @@ while ($current) {
   $raw = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
   if ($null -eq $raw.DiscretionaryAcl -or $trusted -notcontains $raw.Owner.Value) { exit 14 }
   $stage = 24
-  foreach ($ace in $raw.DiscretionaryAcl) {
-    if ($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback) { exit 15 }
-    if ($ace.AceQualifier -eq [Security.AccessControl.AceQualifier]::AccessDenied) { continue }
-    if ($ace.AceQualifier -ne [Security.AccessControl.AceQualifier]::AccessAllowed) { exit 15 }
-    $sid = $ace.SecurityIdentifier.Value
-    if ($trusted -contains $sid -or $sid -eq 'S-1-3-4') { continue }
-    $inheritOnly = ($ace.AceFlags -band [Security.AccessControl.AceFlags]::InheritOnly) -ne 0
+  for ($i = 0; $i -lt $raw.DiscretionaryAcl.Count; $i++) {
+    $stage = 27
+    $entry = $raw.DiscretionaryAcl[$i]
+    if ($entry -isnot [System.Security.AccessControl.CommonAce]) { exit 15 }
+    if ($entry.IsCallback) { exit 15 }
+    $stage = 28
+    $qualifier = [int]$entry.AceQualifier
+    if ($qualifier -eq 1) { continue }
+    if ($qualifier -ne 0) { exit 15 }
+    $sid = $entry.SecurityIdentifier.Value
+    if (($trusted -contains $sid) -or ($sid -eq 'S-1-3-4')) { continue }
+    $stage = 29
+    # ACE INHERIT_ONLY_ACE = 0x08. Explicit integer conversion avoids enum binding.
+    $inheritOnly = (([int]$entry.AceFlags -band 8) -ne 0)
     if ($inheritOnly -and (!$first -or $kind -ne 'directory' -or $sid -eq 'S-1-3-0')) { continue }
     # Ancestors may permit creation of unrelated siblings but not replacement
     # of protected children, changing permissions/ownership, or reparse edits.
@@ -73,7 +80,7 @@ while ($current) {
     $mask = 0x500D0140
     if ($first -and $kind -eq 'directory') { $mask = 0x500D0156 }
     if ($first -and $kind -eq 'file') { $mask = 0xD00D0157 }
-    if (($ace.AccessMask -band $mask) -ne 0) { exit 16 }
+    if ((([int]$entry.AccessMask) -band $mask) -ne 0) { exit 16 }
   }
   $first = $false
   $stage = 26
@@ -107,6 +114,7 @@ async function verifyWindowsAcl(location: string, kind: 'file' | 'directory'): P
         17: 'invalid ancestor chain', 1: 'inspection failed',
         20: 'identity or input unavailable', 21: 'entry attributes unavailable', 22: 'security descriptor unavailable',
         23: 'invalid security descriptor', 24: 'ACL entry unavailable', 25: 'access mask unavailable', 26: 'ancestor unavailable',
+        27: 'ACL index unavailable', 28: 'ACE identity unavailable', 29: 'ACE inheritance unavailable',
       };
       const reason = typeof err.code === 'number' ? reasons[err.code] : undefined;
       reject(new OperationError('Windows ACL: ' + (reason ?? 'inspection unavailable'), 'CONFIGURATION_UNAVAILABLE'));
