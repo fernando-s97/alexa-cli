@@ -18,7 +18,11 @@ test('pins exact dependency versions and commits the lockfile', () => {
     for (const [name, version] of Object.entries(section)) {
       assert.equal(version.includes('^'), false, name);
       assert.equal(version.includes('~'), false, name);
-      assert.match(version, /^\d+\.\d+\.\d+/, name);
+      if (name === 'typescript-native') {
+        assert.match(version, /^npm:typescript@\d+\.\d+\.\d+$/, name);
+      } else {
+        assert.match(version, /^\d+\.\d+\.\d+/, name);
+      }
     }
   }
   assert.match(pkg.devDependencies['@types/node'], /^24\./, 'Node typings must match the supported runtime major');
@@ -39,6 +43,25 @@ test('pins exact dependency versions and commits the lockfile', () => {
   assert.match(lock, /"version": "5\.0\.6"/);
   assert.match(lock, /cookie-0\.7\.2\.tgz/);
   assert.doesNotMatch(lock, /cookie-0\.6\.0\.tgz/);
+});
+
+test('native TypeScript 7 performs build and typecheck while lint retains the supported TypeScript 6 API', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as {
+    scripts: Record<string, string>;
+    devDependencies: Record<string, string>;
+  };
+  const compiler = 'node node_modules/typescript-native/bin/tsc';
+  assert.equal(pkg.scripts.build, compiler + ' -p tsconfig.json');
+  assert.equal(pkg.scripts.typecheck, pkg.scripts.build + ' --noEmit');
+  assert.equal(pkg.scripts.watch, pkg.scripts.build + ' --watch');
+  const version = spawnSync(process.execPath, [path.join(ROOT, 'node_modules/typescript-native/bin/tsc'), '--version'], {
+    encoding: 'utf8',
+    timeout: 20000,
+  });
+  assert.equal(version.status, 0, version.stderr);
+  assert.equal(version.stdout.trim(), 'Version ' + pkg.devDependencies['typescript-native'].replace('npm:typescript@', ''));
+  const lintCompiler = createRequire(path.join(ROOT, 'package.json'))('typescript') as { version: string };
+  assert.equal(lintCompiler.version, pkg.devDependencies.typescript);
 });
 
 test('the cookie override still parses cookie headers', () => {
