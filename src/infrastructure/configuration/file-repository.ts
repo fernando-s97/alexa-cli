@@ -118,7 +118,13 @@ export class FileConfigurationRepository implements ConfigurationRepository {
       const secure = (info: typeof entry) => process.platform === 'win32' ||
         (info.uid === process.getuid?.() && (info.mode & 0o077) === 0);
       if (!secure(entry)) throw unavailable();
-      if (process.platform === 'win32') await verifyWindowsAcl(this.location, 'file');
+      if (process.platform === 'win32') {
+        // A DOS short-name alias of the file would otherwise use a different
+        // adjacent reservation name for the same underlying configuration.
+        const canonical = await realpath(this.location);
+        if (path.basename(canonical).toLowerCase() !== path.basename(this.location).toLowerCase()) throw unavailable();
+        await verifyWindowsAcl(this.location, 'file');
+      }
       const handle = await open(this.location, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
       try {
         const actual = await handle.stat();
@@ -184,8 +190,20 @@ export class FileConfigurationRepository implements ConfigurationRepository {
     const directory = path.dirname(this.location);
     const reservation = this.location + '.lock';
     try {
+      // Validate the existing ancestor before creating any new directory.
+      let existing = directory;
+      for (;;) {
+        try { await lstat(existing); break; }
+        catch (err) {
+          if (code(err) !== 'ENOENT') throw err;
+          const parent = path.dirname(existing);
+          if (parent === existing) throw err;
+          existing = parent;
+        }
+      }
+      await safeParent(existing);
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      await safeParent(directory);
+      if (existing !== directory) await safeParent(directory);
       // Local resource reservation only. Never break a stale reservation automatically:
       // after an abrupt process death, an operator can remove it after stopping writers.
       await mkdir(reservation, { mode: 0o700 });
