@@ -137,3 +137,29 @@ Host-specific source verification:
 | [Stdio error mapper](https://github.com/fernando-s97/alexa-cli/blob/b40fcea24034ddd9a28b161755b81c5cfab0f7f5/src/adapters/stdio/errors.ts) | code/message/recovery only; WRITE_UNCERTAIN already has retrySafe=false and get_auth_status recovery. | Retain recovery; add allowlisted structured diagnostic reference, preserve success-only MCP output schema and protocol stdout. |
 
 Regression priority: writer commits then reader times out; writer commits then reader exits nonzero; writer uncertainty with matching verified readback; empty/invalid/mismatched readback; post-write auth failure; primary failure plus cleanup failure. In all scenarios assert exactly one attempted write where appropriate, no replay, safe error and status, privacy, deterministic fixtures and separately launched CLI/MCP correlation. This source review does not identify the historical Claude Code incident's actual cause.
+
+
+## 9. Executed WP6 evidence (2026-12-01)
+
+### Runtime
+
+[Baseline CI 46751946199](https://github.com/fernando-s97/alexa-cli/actions/runs/46751946199): successful on Linux, macOS, Windows; Node 24 baseline, including lint, typecheck, tests and Linux supply-chain gates. This is not evidence of the production Node 22 migration.
+
+| Experiment | Job | Passed | Failed | Platform skips |
+| --- | --- | ---: | ---: | ---: |
+| Linux 22.13.0 | [143017179887](https://github.com/fernando-s97/alexa-cli/actions/runs/46751946344/job/143017179887) | 92 | 0 | 1 |
+| Linux 22.23.5 | [143017179830](https://github.com/fernando-s97/alexa-cli/actions/runs/46751946344/job/143017179830) | 92 | 0 | 1 |
+| Windows 22.23.5 | [143017179858](https://github.com/fernando-s97/alexa-cli/actions/runs/46751946344/job/143017179858) | 91 | 0 | 2 |
+| macOS 22.23.5 | [143017179269](https://github.com/fernando-s97/alexa-cli/actions/runs/46751946344/job/143017179269) | Pending | Pending | Pending |
+
+One obsolete exact-runtime assertion was excluded by name from these experiments. Linux skip: native Windows ACL test. Windows skips: two POSIX permission/symlink tests. All completed jobs passed upstream verification, lint, typecheck, build and tests.
+
+[Lockfile preflight 143020427140](https://github.com/fernando-s97/alexa-cli/actions/runs/46752868672/job/143020427140): npm-generated advisory engines and exact @types/node 22.20.7, with undici-types 6.21.0. Linux typecheck/lint/build and synthetic tests passed (91 passed, zero failures, one platform skip; two old policy-specific checks filtered during experiment). Production candidate [PR #28](https://github.com/fernando-s97/alexa-cli/pull/28) is based independently on main; the committed package and lock blob prefixes e6865e9 and c0fcb5e match the npm-generated diff. Full exact-revision CI with no experimental filters, macOS and minimum-runtime confirmation on the revised graph remain required. No public install/support claim yet.
+
+### Private exposure audit
+
+[Run 46752756034](https://github.com/fernando-s97/alexa-cli/actions/runs/46752756034), commit 2473dbea577520e31931b128d03bf9d721cca410. Gitleaks v8.30.1, official [Linux amd64 image](https://github.com/gitleaks/gitleaks/pkgs/container/gitleaks) pinned by digest b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb. Full-depth checkout; read-only mount, network disabled during scanning, no scanner output or report artifact exposed. Both git --all history and checkout scans returned success with zero findings detected. Scope counters: 137 reachable commits, 17 local refs, 82 tracked files, 4 distinct author emails and 3 distinct committer emails (counts only). This is heuristic detection over the runner's fetched refs, not a guarantee of absence of secrets or inspection of unreachable objects, platform data, external attachments or every data category. Re-run on final candidate.
+
+Preliminary metadata inspection enumerated 8 issue and 18 PR records, 26 titles/bodies; simple pattern screen returned no matches for selected token formats, private keys, email addresses, private IPv4 addresses, local user paths or selected attachment links. This screen is not comprehensive. Full discussion/review retrieval did not complete due to connector call limits; remaining PR/issue comments, review attachments, Actions logs/artifacts, releases, settings and personal data require separate review. Do not conclude public exposure is cleared. Contributor email exposure remains an owner review item.
+
+Temporary WP6 investigation and history audit workflows must be removed before the baseline documentation PR is merged, unless a reviewed permanent scan gate is explicitly adopted. The actual production runtime candidate is in separate PR #28; no workflow publishes or deploys.
