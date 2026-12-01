@@ -33,6 +33,8 @@ function snapshot(configuration: Configuration): ConfigurationSnapshot {
  */
 const WINDOWS_ACL_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
+$stage = 20
+try {
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $trusted = @($user, 'S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 $current = $env:ALEXA_INTERNAL_ACL_TARGET
@@ -40,19 +42,23 @@ $kind = $env:ALEXA_INTERNAL_ACL_KIND
 if ([string]::IsNullOrEmpty($current) -or $kind -notin @('file', 'directory')) { exit 1 }
 $first = $true
 $depth = 0
-$sections = [Security.AccessControl.AccessControlSections]::Owner -bor [Security.AccessControl.AccessControlSections]::Access
+$sections = [Security.AccessControl.AccessControlSections]([int][Security.AccessControl.AccessControlSections]::Owner -bor [int][Security.AccessControl.AccessControlSections]::Access)
 while ($current) {
   $depth += 1
   if ($depth -gt 256) { exit 11 }
+  $stage = 21
   $attributes = [IO.File]::GetAttributes($current)
   if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { exit 12 }
   $isDirectory = ($attributes -band [IO.FileAttributes]::Directory) -ne 0
   if ((!$first -or $kind -eq 'directory') -and !$isDirectory) { exit 13 }
   if ($first -and $kind -eq 'file' -and $isDirectory) { exit 13 }
+  $stage = 22
   if ($isDirectory) { $acl = [IO.Directory]::GetAccessControl($current, $sections) }
   else { $acl = [IO.File]::GetAccessControl($current, $sections) }
+  $stage = 23
   $raw = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
   if ($null -eq $raw.DiscretionaryAcl -or $trusted -notcontains $raw.Owner.Value) { exit 14 }
+  $stage = 24
   foreach ($ace in $raw.DiscretionaryAcl) {
     if ($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback) { exit 15 }
     if ($ace.AceQualifier -eq [Security.AccessControl.AceQualifier]::AccessDenied) { continue }
@@ -63,16 +69,19 @@ while ($current) {
     if ($inheritOnly -and (!$first -or $kind -ne 'directory' -or $sid -eq 'S-1-3-0')) { continue }
     # Ancestors may permit creation of unrelated siblings but not replacement
     # of protected children, changing permissions/ownership, or reparse edits.
+    $stage = 25
     $mask = 0x500D0140
     if ($first -and $kind -eq 'directory') { $mask = 0x500D0156 }
     if ($first -and $kind -eq 'file') { $mask = 0xD00D0157 }
     if (($ace.AccessMask -band $mask) -ne 0) { exit 16 }
   }
   $first = $false
+  $stage = 26
   $parent = [IO.Path]::GetDirectoryName($current)
   if ($parent -eq $current) { exit 17 }
   $current = $parent
 }
+} catch { exit $stage }
 exit 0
 `;
 
@@ -96,6 +105,8 @@ async function verifyWindowsAcl(location: string, kind: 'file' | 'directory'): P
         11: 'path too deep', 12: 'reparse point', 13: 'unexpected entry type',
         14: 'unsafe owner or DACL', 15: 'unsupported ACE', 16: 'unsafe access grant',
         17: 'invalid ancestor chain', 1: 'inspection failed',
+        20: 'identity or input unavailable', 21: 'entry attributes unavailable', 22: 'security descriptor unavailable',
+        23: 'invalid security descriptor', 24: 'ACL entry unavailable', 25: 'access mask unavailable', 26: 'ancestor unavailable',
       };
       const reason = typeof err.code === 'number' ? reasons[err.code] : undefined;
       reject(new OperationError('Windows ACL: ' + (reason ?? 'inspection unavailable'), 'CONFIGURATION_UNAVAILABLE'));
