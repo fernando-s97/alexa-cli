@@ -1,12 +1,12 @@
 # ADR 0002 — Configuration, external credentials and authentication across CLI and MCP
 
-**Status:** proposed for design review; implementation and final acceptance pending.  
+**Status:** accepted system design (owner approval); implementation and consumer acceptance pending.  
 **Related:** #17, #13, PR #18; extends [ADR 0001](0001-shared-local-execution.md).  
 **Evidence:** [seven-spike report](../spikes/0002-auth-config-system-design.md). Baseline #14 merged to main at `b0b077f537dacab2010b28fadb36e527a99e3e2a`.
 
 ## Context and decision summary
 
-| Concern | Proposed decision |
+| Concern | Accepted decision |
 |---|---|
 | Configuration | One versioned nonsecret JSON file, resolved by effective process identity; explicit bootstrap |
 | Credentials | Generic external read/write commands, no vendor coupling; incompatible backends are consumer responsibility |
@@ -15,8 +15,11 @@
 | MCP UX | Stable discovery, explicit nonblocking login, status/cancel, recoverable tool errors |
 | Interoperability | Baseline MCP stdio; optional capabilities are enhancements, not requirements |
 | Remote login | Application owns loopback proxy lifecycle; environment owns browser and private reachability |
+| Concurrency | Resource ownership and integrity guarantees; localized synchronization, no dedicated coordination subsystem |
+| Consistency | Read authoritative configuration and credentials at each operation boundary; reuse only matching derived sessions |
+| First public release | No legacy compatibility modes or obsolete contracts |
 
-Owner-approved principles are consumer-agnostic contracts, external storage, environment-agnostic login, stable discovery, no provider-specific workarounds, and validation of generic contracts rather than certification of named hosts. Owner additionally confirmed that no initial public version has been released: backward compatibility is not a V1 requirement. Prior code, requirements, and contracts are retained only where they serve the approved design; obsolete ones must be removed, including tests and documentation that enforce them. Details below are proposed design decisions, not implemented APIs. No new daemon, HTTP MCP, vendor adapter, default secret store or agent-specific approval policy.
+Owner-approved principles are consumer-agnostic contracts, external storage, environment-agnostic login, stable discovery, no provider-specific workarounds, and validation of generic contracts rather than certification of named hosts. Owner additionally confirmed that no initial public version has been released: backward compatibility is not a V1 requirement. Prior code, requirements, and contracts are retained only where they serve the approved design; obsolete ones must be removed, including tests and documentation that enforce them. Decisions below are accepted architectural contracts; illustrative field names and mechanisms remain software-design choices, not implemented APIs. No new daemon, HTTP MCP, vendor adapter, default secret store or agent-specific approval policy.
 
 ## 1. Configuration contract
 
@@ -38,7 +41,7 @@ The port may be omitted for dynamic loopback allocation. Validate region against
 
 Resolve one path: absolute --config > absolute ALEXA_CONFIG_PATH > platform convention (XDG absolute or ~/.config, macOS Application Support, Windows LOCALAPPDATA). Invalid explicit overrides fail closed. Same selected file for both adapters when launched with same identity/options. Missing file is not created by ordinary commands or discovery. Setup creates a complete valid config; status/validate never write; update replaces a complete valid config using expected revision. Return safe status, revision and missing/invalid field paths without executing the credential commands just to validate schema. For existing config, setup must not silently overwrite. Direct provisioning remains supported for automation.
 
-Use a content-derived revision over canonical validated nonsecret configuration. Under a per-config OS-released lock (or equally safe verified equivalent), re-read and compare expected revision, then write temporary file in same directory with restrictive permissions and atomically replace. Reject unsafe path ownership/link conditions; platform-specific ACL and crash durability must be tested. Never report persistence success before replacement. External edits do not participate in application locking; consumer owns that boundary. No multi-profile framework in V1. Distinct processes may intentionally select distinct files; callers selecting the same external secret across files must coordinate.
+Configuration has an opaque revision identifying the validated snapshot. The repository must provide atomic publication and conditional replacement for cooperating writers: if the expected revision has changed, report conflict rather than silently losing an update. A reader sees a complete valid snapshot or a safe failure, never a partial write. Restrictive permissions, unsafe path/link rejection and platform-specific crash recovery must be tested. Choose localized persistence mechanisms during software design; no separate coordination subsystem. External direct edits do not necessarily participate in this contract; report invalid data or detectable conflicts and document that boundary. No multi-profile framework in V1. Distinct paths may intentionally refer to the same external secret, but the application cannot establish identity or coordinate independent external writers through an opaque command contract.
 
 ## 2. Credential command contract
 
@@ -51,7 +54,7 @@ The application-owned port is logically read() -> PRESENT(registration) | MISSIN
 
 ## 3. Authentication lifecycle and concurrency
 
-Independent dimensions: config validity, persisted credential presence/validity, current session readiness, and explicit login attempt. Attempt scoped to process, resolved path and config revision. Return opaque attempt ID, nonsecret loopback URL, expiry and state. At most one active attempt per config path among cooperating processes; if an identical attempt already exists in same process return its status or explicit LOGIN_IN_PROGRESS. Separate-process lock contention returns safe busy error. Never launch duplicate proxy or run login implicitly. Use a lock primitive with safe process-death release or prove stale recovery; no indefinite lock across consumer failure.
+Independent dimensions: config validity, persisted credential presence/validity, current session readiness, and explicit login attempt. Attempt scoped to process, resolved path and config revision. Return opaque attempt ID, nonsecret loopback URL, expiry and state. At most one active attempt per process and selected configuration; return its status or LOGIN_IN_PROGRESS on duplicate start. Independently launched processes sharing the same configuration must not commit incompatible writes or report an unverified registration as connected. Prefer avoiding conflicting explicit login/commit attempts or rejecting contention within the relevant resource boundary. A proxy port conflict is a recoverable failure. Never launch a duplicate proxy in the same process or run login implicitly. Do not introduce a daemon, global lock manager, process coordinator or distributed protocol.
 
 ```mermaid
 stateDiagram-v2
@@ -68,13 +71,35 @@ stateDiagram-v2
   Reconcile --> Failed: mismatch / unavailable
 ```
 
-The existing verified session may remain usable during reauthentication while its generation/config remain valid; do not treat pending login as authenticated. Cancel is best-effort before persistence; after write dispatch, reconcile instead of claiming rollback. Guard attempts against late/duplicate callbacks, invalid revision and stale generation. Config update serialized against login commit; changes invalidate relevant session and stale attempts. Release proxy resources, timers and locks on every terminal path. A dead CLI process cannot be polled; CLI login waits, MCP start returns promptly and status/cancel apply to the active server process. No daemon or durable attempt state.
+The existing verified session may remain usable during reauthentication while its generation/config remain valid; do not treat pending login as authenticated. Cancel is best-effort before persistence; after write dispatch, reconcile instead of claiming rollback. Guard attempts against late/duplicate callbacks, invalid revision and stale generation. Configuration replacement and login persistence must have defined ordering for cooperating consumers of the same configuration. A stale attempt must not write using a superseded configuration; report conflict or cancellation before dispatch, or reconcile if an external write is already in flight. Changes invalidate relevant sessions and stale attempts. Release proxy resources, timers and any localized synchronization resources on every terminal path. A dead CLI process cannot be polled; CLI login waits, MCP start returns promptly and status/cancel apply to the active server process. No daemon or durable attempt state.
 
-For normal operations: validate input and policy before config/store/network effects, resolve current config revision, acquire authenticated session via existing single-flight manager, invoke once, sanitize and return. Proposed V1 consistency policy: read current config and credential generation at operation boundary (no long-lived credential-store cache initially); reuse live session when config revision and credential value match. Compare internally only; never expose credential-derived identifiers. Revalidate against Amazon when establishing a session; invalidate on upstream authentication rejection. Never automatically replay a dispatched mutation after auth rejection, timeout or uncertain result. This trades a subprocess read per operation for simple rotation visibility and no restart; optimize only with measured evidence and bounded staleness ADR. A concurrent mutation already dispatched cannot be revoked retroactively by config change. Do not promise cross-process shared in-memory session or immediate upstream revocation visibility.
+For normal operations: validate input and policy before config/store/network effects, resolve current config revision, acquire authenticated session via existing single-flight manager, invoke once, sanitize and return. Accepted V1 consistency policy: read current config and credential generation at operation boundary (no long-lived credential-store cache initially); reuse live session when config revision and credential value match. Compare internally only; never expose credential-derived identifiers. Revalidate against Amazon when establishing a session; invalidate on upstream authentication rejection. Never automatically replay a dispatched mutation after auth rejection, timeout or uncertain result. This trades a subprocess read per operation for simple rotation visibility and no restart; optimize only with measured evidence while preserving the agreed consistency guarantees (review an ADR if guarantees change). A concurrent mutation already dispatched cannot be revoked retroactively by config change. Do not promise cross-process shared in-memory session or immediate upstream revocation visibility.
 
-### Open design review: resource ownership and source of truth
+### Accepted decision: concurrency-aware without a dedicated coordination subsystem
 
-Multiple independently launched CLI/MCP processes may resolve the same configuration path when running as the same OS identity; independent paths may also target the same external secret. This is a possible deployment topology, not a requirement for a daemon or global coordination service. The owner requested a simpler model that avoids concurrent mutable state by construction. Review the previously proposed per-path locking and revision mechanism before implementation; distinguish independent sessions and read-only operations from conflicting explicit writes. Do not assume a logical service is a process-wide or cross-process singleton. The credential store is authoritative for persisted credentials; a session is derived state and configuration is authoritative for nonsecret settings. Centralize access/guard semantics at the application boundary. Read-at-every-operation remains an acceptable V1 policy to be finalized independently of code patterns such as decorators, SOLID and dependency injection. No specific pattern or lock implementation is mandated by this review.
+The application must be concurrency-aware even when CLI and MCP are independently launched processes. It does not require simultaneous use as a feature, a shared in-memory singleton, daemon, process coordinator, global lock manager or distributed coordination protocol. Model ownership and isolate state first; guarantee integrity at the appropriate resource boundary.
+
+| State | Authority | Scope |
+|---|---|---|
+| Nonsecret configuration | Configuration repository | Persistent selected configuration |
+| Persisted registration | External credential store | Consumer-selected secret |
+| Login attempt | Authentication service | Local process and configuration snapshot |
+| Active session | Session manager | Local process, derived from authoritative config and credentials |
+
+| Scenario | Required guarantee |
+|---|---|
+| Independent operations and reads | May proceed concurrently; no unnecessary global serialization |
+| Concurrent session initialization | Coalesce redundant initialization within one process; stale completion cannot replace a newer session |
+| Concurrent configuration updates | Atomic complete publication; reject revision conflicts, no silent lost updates for cooperating writers |
+| Concurrent authentication | No inconsistent local persistence or false connected status; reject conflicting commits or reconcile uncertain outcomes |
+| Config changes during login | Stale attempt cannot dispatch a write under superseded config among cooperating writers; handle already-dispatched effects explicitly |
+| Credential rotation during session | Read authoritative registration at each operation boundary; reacquire session when value/revision changes |
+| Cancellation, timeout or failure | Clean up owned resources; no implicit replay or claimed rollback of uncertain external effects |
+
+The generic read/write command contract does not provide compare-and-swap, transactional rollback, or globally unique secret identity. The application's guarantees cover cooperating access through the same selected configuration. The consumer owns coordination of independent external writers and distinct configurations that alias one secret. Verify the registration read back after writing; detect mismatch and report uncertainty rather than claim success. A later external change may still occur; next operation re-evaluates authoritative state. Do not promise external-store linearizability or exactly-once mutations.
+
+Read and validation policies belong to the shared application boundary, not to individual CLI/MCP operations. Configuration and credential values each have one authoritative source; cached sessions are derived. No particular decorator, mutex, OS lock API, class hierarchy or dependency is prescribed by this ADR. Local synchronization, atomic publication and optimistic conflict checks are permissible implementation mechanisms; verify their safety and platform behavior in implementation PRs.
+
 
 ## 4. Public capabilities and recovery
 
@@ -129,4 +154,4 @@ No mandatory URL elicitation or tool list change; optional elicitation is versio
 | Security | capability enforcement and no sensitive output; trust boundaries and residual risks documented |
 | Consumer acceptance | owner agent installs/configures on its environment and tests selected backend, browser and read-only Alexa calls; separate from architecture gate |
 
-Implementation sequence after design review: config + generic credential port; shared auth/session; CLI and MCP adapters; removal of obsolete paths, docs, QA and README acceptance. Open separate reviewable PRs with dependency order. Keep Node 24.22.3 pin; no dependency change required for the architecture. #17 remains open until implementation acceptance; no automatic release. Exact SDK/Commander CI passed after experimental schema correction: [run 46534098396](https://github.com/fernando-s97/alexa-cli/actions/runs/46534098396), Linux 66/66, macOS 68/68, Windows 66/66 (200 test executions). Evidence is for the synthetic contract fixture and baseline regressions, not implementation of these proposed interfaces. That run validates the superseded workaround. The owner-approved text-only error mapping has a revised fixture; its CI passed in [run 46540782845](https://github.com/fernando-s97/alexa-cli/actions/runs/46540782845): Linux 66/66, macOS 68/68, Windows 66/66.
+Implementation sequence after architecture acceptance: config + generic credential port; shared auth/session; CLI and MCP adapters; removal of obsolete paths, docs, QA and README acceptance. Open separate reviewable PRs with dependency order. Keep Node 24.22.3 pin; no dependency change required for the architecture. #17 remains open until implementation acceptance; no automatic release. Exact SDK/Commander CI passed after experimental schema correction: [run 46534098396](https://github.com/fernando-s97/alexa-cli/actions/runs/46534098396), Linux 66/66, macOS 68/68, Windows 66/66 (200 test executions). Evidence is for the synthetic contract fixture and baseline regressions, not implementation of these proposed interfaces. That run validates the superseded workaround. The owner-approved text-only error mapping has a revised fixture; its CI passed in [run 46540782845](https://github.com/fernando-s97/alexa-cli/actions/runs/46540782845): Linux 66/66, macOS 68/68, Windows 66/66.
