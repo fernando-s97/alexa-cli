@@ -40,7 +40,7 @@ export interface ConfigurationRepository {
 }
 
 export class ConfigurationValidationError extends OperationError {
-  constructor(readonly fields: readonly string[]) {
+  constructor(readonly fields: readonly string[], readonly revision?: string) {
     super('Configuration does not match the V1 schema', 'INVALID_CONFIG');
   }
 }
@@ -71,7 +71,7 @@ export class ConfigurationService {
         : { state: 'missing', location: this.repository.location };
     } catch (err) {
       if (err instanceof ConfigurationValidationError) {
-        return { state: 'invalid', location: this.repository.location, fields: err.fields };
+        return { state: 'invalid', location: this.repository.location, revision: err.revision, fields: err.fields };
       }
       throw err;
     }
