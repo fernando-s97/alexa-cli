@@ -67,8 +67,7 @@ export function createAuthoritativeSessionManager<S>(
   return {
     acquire() {
       const request = ++sequence;
-      let acquisition!: Promise<S>;
-      acquisition = Promise.resolve().then(async () => {
+      const acquisition: Promise<S> = Promise.resolve().then(async () => {
         if (closed) throw stale();
         let source: Source;
         try { source = await authority.read(); }

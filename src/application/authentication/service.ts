@@ -204,7 +204,7 @@ export class AuthenticationService {
         // From this point cancellation cannot imply rollback; reconcile independently.
         attempt.dispatched = true;
         if (attempt.timer) clearTimeout(attempt.timer);
-        let uncertain = false;
+        let uncertain: boolean;
         try { uncertain = (await store.write(candidate)).state === 'uncertain'; }
         catch (err) {
           if (err instanceof OperationError && err.code === 'CREDENTIAL_STORE_UNAVAILABLE') throw err;
