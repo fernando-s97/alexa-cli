@@ -1,6 +1,6 @@
 import type { CredentialProvider } from '../../application/ports';
 import { collectSecrets } from '../../security/redact';
-import { parseRegistration, type RegistrationRecord } from '../alexa/session';
+import { parseRegistration, type RegistrationRecord } from '../../application/credentials/registration';
 
 
 export class EnvironmentCredentialProvider implements CredentialProvider {
