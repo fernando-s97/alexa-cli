@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, rmdir, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { ConfigurationService, type CredentialCommand } from '../src/application/configuration/contract';
+import { FileConfigurationRepository } from '../src/infrastructure/configuration/file-repository';
+import { isFullyQualifiedPath, resolveConfigurationPath } from '../src/infrastructure/configuration/path';
+import { CommandCredentialStore } from '../src/infrastructure/credentials/command-store';
+import { OperationError } from '../src/shared/errors';
+
+const runChild = promisify(execFile);
+const command = (...args: string[]): CredentialCommand => ({ command: process.execPath, args, inheritEnv: [] });
+const fixtureRegistration = { localCookie: 'session-id=SYNTHETIC-ONLY; csrf=fixture', csrf: 'fixture' };
+const config = (region = 'amazon.com.br') => ({
+  schemaVersion: 1,
+  amazon: { region, language: 'pt-BR' },
+  authentication: {},
+  credentialStore: { read: command('-e', ''), write: command('-e', '') },
+});
+const hasCode = (code: string) => (err: unknown) => err instanceof OperationError && err.code === code;
+
+async function inFixture(action: (dir: string) => Promise<void>) {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'alexa-config-wp1-'));
+  try { await action(directory); } finally { await rm(directory, { recursive: true, force: true }); }
+}
+
+test('configuration path selection is independent of cwd and explicit overrides fail closed', () => {
+  assert.equal(resolveConfigurationPath({ platform: 'linux', home: '/home/u', env: { XDG_CONFIG_HOME: 'relative' } }),
+    '/home/u/.config/alexa-cli/config.json');
+  assert.equal(resolveConfigurationPath({ platform: 'linux', home: '/home/u', env: { XDG_CONFIG_HOME: '/xdg' } }),
+    '/xdg/alexa-cli/config.json');
+  assert.equal(resolveConfigurationPath({ platform: 'darwin', home: '/Users/u', env: {} }),
+    '/Users/u/Library/Application Support/alexa-cli/config.json');
+  assert.equal(resolveConfigurationPath({ platform: 'win32', home: 'C:\\Users\\u', env: { LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local' } }),
+    'C:\\Users\\u\\AppData\\Local\\alexa-cli\\config.json');
+  assert.equal(resolveConfigurationPath({ platform: 'linux', home: '/home/u', explicit: '/flag.json', env: { ALEXA_CONFIG_PATH: '/env.json' } }), '/flag.json');
+  assert.throws(() => resolveConfigurationPath({ platform: 'linux', home: '/home/u', explicit: 'relative', env: { ALEXA_CONFIG_PATH: '/env.json' } }), hasCode('INVALID_CONFIG'));
+  assert.throws(() => resolveConfigurationPath({ platform: 'win32', explicit: '\\root-relative.json', env: {} }), hasCode('INVALID_CONFIG'));
+  assert.throws(() => resolveConfigurationPath({ platform: 'win32', env: {} }), hasCode('INVALID_CONFIG'));
+});
+
+test('configuration setup is explicit and validated, revision conflicts do not overwrite', async () => inFixture(async dir => {
+  const location = path.join(dir, 'new', 'config.json');
+  const repository = new FileConfigurationRepository(location);
+  const service = new ConfigurationService(repository, isFullyQualifiedPath);
+  assert.deepEqual(await service.status(), { state: 'missing', location });
+  await assert.rejects(lstat(path.dirname(location)), { code: 'ENOENT' });
+  assert.throws(() => service.validate({ ...config(), schemaVersion: 2 }), hasCode('INVALID_CONFIG'));
+  assert.throws(() => service.validate({ ...config(), extra: 'SYNTHETIC-ONLY' }), hasCode('INVALID_CONFIG'));
+  assert.throws(() => service.validate(config('example.org')), hasCode('INVALID_CONFIG'));
+  assert.throws(() => service.validate({ ...config(), credentialStore: {
+    read: { ...command(), command: 'relative' }, write: command(),
+  } }), hasCode('INVALID_CONFIG'));
+  const initial = await service.setup(config());
+  assert.equal(initial.configuration.authentication.timeoutSeconds, 300);
+  assert.equal((await service.status()).revision, initial.revision);
+  await assert.rejects(service.setup(config()), hasCode('CONFIGURATION_CONFLICT'));
+  const next = await service.update(initial.revision, config('amazon.com'));
+  assert.notEqual(initial.revision, next.revision);
+  await assert.rejects(service.update(initial.revision, config('amazon.de')), hasCode('CONFIGURATION_CONFLICT'));
+  assert.equal((await repository.read())?.configuration.amazon.region, 'amazon.com');
+  assert.deepEqual(await readdir(path.dirname(location)), ['config.json']);
+  if (process.platform !== 'win32') assert.equal((await lstat(location)).mode & 0o077, 0);
+}));
+
+test('invalid persisted config can be replaced with its safe opaque revision', async () => inFixture(async dir => {
+  const location = path.join(dir, 'config.json');
+  await writeFile(location, '{"unexpected":"SYNTHETIC-ONLY"}', { mode: 0o600 });
+  const service = new ConfigurationService(new FileConfigurationRepository(location), isFullyQualifiedPath);
+  const status = await service.status();
+  assert.equal(status.state, 'invalid');
+  assert.ok(status.revision);
+  assert.doesNotMatch(JSON.stringify(status), /SYNTHETIC-ONLY|unexpected/);
+  await assert.rejects(service.update('not-current', config()), hasCode('CONFIGURATION_CONFLICT'));
+  const next = await service.update(status.revision, config());
+  assert.equal((await service.status()).revision, next.revision);
+}));
+
+test('configuration resource reservation rejects overlapping commits and stale revisions', async () => inFixture(async dir => {
+  const location = path.join(dir, 'config.json');
+  const one = new FileConfigurationRepository(location);
+  const two = new FileConfigurationRepository(location);
+  const service = new ConfigurationService(one, isFullyQualifiedPath);
+  const initial = await service.setup(config());
+  let enter!: () => void;
+  let leave!: () => void;
+  const entered = new Promise<void>(r => { enter = r; });
+  const release = new Promise<void>(r => { leave = r; });
+  const active = one.withCurrent(initial.revision, async () => { enter(); await release; });
+  await entered;
+  try {
+    await assert.rejects(two.replace(initial.revision, service.validate(config('amazon.com'))), hasCode('CONFIGURATION_CONFLICT'));
+    assert.equal((await two.read())?.revision, initial.revision);
+  } finally { leave(); await active; }
+  const next = await two.replace(initial.revision, service.validate(config('amazon.com')));
+  await assert.rejects(one.withCurrent(initial.revision, async () => assert.fail('stale write invoked')), hasCode('CONFIGURATION_CONFLICT'));
+  await assert.rejects(one.withCurrent(next.revision, async () => { throw new Error('fixture failure'); }), /fixture failure/);
+  assert.deepEqual(await readdir(dir), ['config.json']);
+}));
+
+test('two independent processes cannot silently overwrite the same configuration revision', async () => inFixture(async dir => {
+  const location = path.join(dir, 'config.json');
+  const repository = new FileConfigurationRepository(location);
+  const service = new ConfigurationService(repository, isFullyQualifiedPath);
+  const initial = await service.setup(config());
+  const modulePath = path.join(__dirname, '../src/infrastructure/configuration/file-repository.js');
+  const script = "const {FileConfigurationRepository}=require(process.argv[1]);const [p,rev,c]=process.argv.slice(2);new FileConfigurationRepository(p).replace(rev,JSON.parse(c)).then(()=>process.stdout.write('OK'),e=>process.stdout.write(e.code||'ERROR'));";
+  const invoke = (region: string) => runChild(process.execPath, ['-e', script, modulePath, location, initial.revision, JSON.stringify(config(region))], { timeout: 15000 });
+  const outputs = await Promise.all([invoke('amazon.com'), invoke('amazon.de')]);
+  assert.deepEqual(outputs.map(result => result.stdout).sort(), ['CONFIGURATION_CONFLICT', 'OK']);
+  const current = await repository.read();
+  assert.ok(current);
+  assert.notEqual(current.revision, initial.revision);
+  assert.ok(['amazon.com', 'amazon.de'].includes(current.configuration.amazon.region));
+}));
+
+test('orphan reservation fails closed and is recoverable only after operator cleanup', async () => inFixture(async dir => {
+  const location = path.join(dir, 'config.json');
+  const service = new ConfigurationService(new FileConfigurationRepository(location), isFullyQualifiedPath);
+  const initial = await service.setup(config());
+  await mkdir(location + '.lock');
+  await assert.rejects(service.update(initial.revision, config('amazon.com')), hasCode('CONFIGURATION_CONFLICT'));
+  assert.equal((await service.status()).revision, initial.revision);
+  await rmdir(location + '.lock');
+  await service.update(initial.revision, config('amazon.com'));
+}));
+
+test('unsafe config permissions and links fail closed on POSIX', { skip: process.platform === 'win32' }, async () => inFixture(async dir => {
+  const location = path.join(dir, 'config.json');
+  const target = path.join(dir, 'other.json');
+  const service = new ConfigurationService(new FileConfigurationRepository(location), isFullyQualifiedPath);
+  await service.setup(config());
+  await chmod(location, 0o644);
+  await assert.rejects(service.status(), hasCode('CONFIGURATION_UNAVAILABLE'));
+  await chmod(location, 0o600);
+  await writeFile(target, '{}', { mode: 0o600 });
+  await rm(location);
+  await symlink(target, location);
+  await assert.rejects(service.status(), hasCode('CONFIGURATION_UNAVAILABLE'));
+  await assert.rejects(service.setup(config()), hasCode('CONFIGURATION_UNAVAILABLE'));
+  assert.equal(await readFile(target, 'utf8'), '{}');
+}));
+
+test('credential command roundtrip uses stdin, literal argv and explicit environment names', async () => inFixture(async dir => {
+  const storage = path.join(dir, 'synthetic-store.json');
+  const writer = command('-e', "const fs=require('node:fs');fs.writeFileSync(process.argv[1],fs.readFileSync(0));process.stdout.write('ignored');", storage);
+  const reader = command('-e', "process.stdout.write(require('node:fs').readFileSync(process.argv[1]));", storage);
+  const store = new CommandCredentialStore({ read: reader, write: writer });
+  assert.deepEqual(await store.write(fixtureRegistration), { state: 'acknowledged' });
+  assert.deepEqual(await store.read(), { state: 'present', registration: fixtureRegistration });
+  const literal = '$(echo shell); & |';
+  const environmentRead = { ...command('-e', "process.stdout.write(JSON.stringify({cookie:process.argv[1],visible:process.env.FIXTURE_VISIBLE,hidden:process.env.FIXTURE_HIDDEN,legacy:process.env.ALEXA_REGISTRATION}));", literal),
+    inheritEnv: ['FIXTURE_VISIBLE'] };
+  const scoped = new CommandCredentialStore({ read: environmentRead, write: writer },
+    { ...process.env, FIXTURE_VISIBLE: 'yes', FIXTURE_HIDDEN: 'no', ALEXA_REGISTRATION: 'SYNTHETIC-ONLY' });
+  assert.deepEqual(await scoped.read(), { state: 'present', registration: { cookie: literal, visible: 'yes' } });
+}));
+
+test('credential command read distinguishes missing, invalid, unavailable and bounded failures', async () => {
+  const read = (script: string, limits?: { timeoutMs?: number; maxBytes?: number }) => new CommandCredentialStore({
+    read: command('-e', script), write: command('-e', ''),
+  }, process.env, limits).read();
+  assert.deepEqual(await read("process.stdout.write('  \\n');"), { state: 'missing' });
+  await assert.rejects(read("process.stdout.write('SYNTHETIC-ONLY');"), hasCode('CREDENTIAL_INVALID'));
+  await assert.rejects(read("process.stdout.write('{}');"), hasCode('CREDENTIAL_INVALID'));
+  await assert.rejects(read("process.stdout.write(Buffer.from([255]));"), hasCode('CREDENTIAL_INVALID'));
+  await assert.rejects(read("process.stderr.write('SYNTHETIC-ONLY');process.exit(4);"), err =>
+    hasCode('CREDENTIAL_STORE_UNAVAILABLE')(err) && !String(err).includes('SYNTHETIC-ONLY'));
+  await assert.rejects(read("process.stdout.write('x'.repeat(10000));", { maxBytes: 128 }), hasCode('CREDENTIAL_STORE_UNAVAILABLE'));
+  await assert.rejects(read("process.stderr.write('x'.repeat(10000));", { maxBytes: 128 }), hasCode('CREDENTIAL_STORE_UNAVAILABLE'));
+  await assert.rejects(read("setInterval(()=>{},1000);", { timeoutMs: 200 }), hasCode('CREDENTIAL_STORE_UNAVAILABLE'));
+});
+
+test('write acknowledgement is distinct from uncertain effects; no blind retry', async () => inFixture(async dir => {
+  const target = path.join(dir, 'synthetic-store.json');
+  const store = new CommandCredentialStore({ read: command('-e', "process.stdout.write(require('node:fs').readFileSync(process.argv[1]));", target),
+    write: command('-e', "const fs=require('node:fs');fs.writeFileSync(process.argv[1],fs.readFileSync(0));process.stderr.write('SYNTHETIC-ONLY');process.exit(7);", target) });
+  assert.deepEqual(await store.write(fixtureRegistration), { state: 'uncertain' });
+  assert.deepEqual(await store.read(), { state: 'present', registration: fixtureRegistration });
+  const absent = new CommandCredentialStore({ read: command(), write: { ...command(), command: path.join(dir, 'not-an-executable') } });
+  await assert.rejects(absent.write(fixtureRegistration), hasCode('CREDENTIAL_STORE_UNAVAILABLE'));
+  await assert.rejects(store.write({}), hasCode('CREDENTIAL_INVALID'));
+  const aborted = new AbortController();
+  aborted.abort();
+  await assert.rejects(store.write(fixtureRegistration, aborted.signal), hasCode('CREDENTIAL_STORE_UNAVAILABLE'));
+}));
