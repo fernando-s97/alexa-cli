@@ -2,6 +2,13 @@ import fs from 'fs';
 import http from 'http';
 import https from 'https';
 import path from 'path';
+import os from 'node:os';
+import type { RuntimeOptions } from '../src/bootstrap/runtime';
+import type { Configuration, ConfigurationRepository, ConfigurationSnapshot } from '../src/application/configuration/contract';
+import type { RegistrationRecord } from '../src/application/credentials/registration';
+import type { CredentialStore } from '../src/application/credentials/store';
+import type { AuthorizationPolicy } from '../src/security/authorization';
+import { OperationError } from '../src/shared/errors';
 import type { AlexaCookieApi, AlexaSession, Dependencies } from '../src/infrastructure/alexa/types';
 
 export const ROOT = path.resolve(__dirname, '../..');
@@ -33,7 +40,7 @@ export function installNetworkGuard(): () => void {
   };
 }
 
-export function registration(extra: Record<string, unknown> = {}): Record<string, unknown> {
+export function registration(extra: Record<string, unknown> = {}): RegistrationRecord {
   return {
     localCookie: `session=${COOKIE_SENTINEL}; csrf=${CSRF_SENTINEL}`,
     csrf: CSRF_SENTINEL,
@@ -46,10 +53,6 @@ export function registration(extra: Record<string, unknown> = {}): Record<string
     deviceSerial: 'device-serial',
     ...extra,
   };
-}
-
-export function registrationEnv(extra: Record<string, unknown> = {}): NodeJS.ProcessEnv {
-  return { ALEXA_REGISTRATION: JSON.stringify(registration(extra)) };
 }
 
 export function capture(): { stream: NodeJS.WritableStream; text: () => string } {
@@ -154,15 +157,20 @@ export interface Harness {
   stderr: ReturnType<typeof capture>;
   fake: FakeHandle;
   cookieCalls: RecordedCall[];
+  runtimeOptions: FixtureRuntimeOptions;
+  setRegistration(value: RegistrationRecord | null | 'invalid'): void;
 }
 
 export function createHarness(options?: {
   env?: NodeJS.ProcessEnv;
-  stdoutIsTTY?: boolean;
+  configuration?: Configuration | null;
+  registration?: RegistrationRecord | null | 'invalid';
   alexaCookie?: AlexaCookieApi;
   fake?: FakeHandle;
 }): Harness {
   const fake = options?.fake ?? createFake();
+  const fixture = memoryRuntime(options?.configuration === undefined ? fixtureConfiguration() : options.configuration,
+    options?.registration === undefined ? registration() : options.registration);
   const stdout = capture();
   const stderr = capture();
   const cookieCalls: RecordedCall[] = [];
@@ -178,21 +186,93 @@ export function createHarness(options?: {
       cookieCalls.push({ name: 'refreshAlexaCookie', args: [] });
     },
   };
+  const deps: Dependencies = {
+    createAlexaRemote: () => fake.session,
+    alexaCookie,
+    env: options?.env ?? {},
+    stdout: stdout.stream,
+    stderr: stderr.stream,
+  };
+  fixtureByDependencies.set(deps, fixture.options);
   return {
     fake,
     stdout,
     stderr,
     cookieCalls,
-    deps: {
-      createAlexaRemote: () => fake.session,
-      alexaCookie,
-      env: options?.env ?? registrationEnv(),
-      stdout: stdout.stream,
-      stderr: stderr.stream,
-      stdoutIsTTY: options?.stdoutIsTTY ?? false,
-      processStdout: capture().stream,
+    deps,
+    runtimeOptions: fixture.options,
+    setRegistration: fixture.setRegistration,
+  };
+}
+
+
+export type FixtureRuntimeOptions = Omit<RuntimeOptions, 'transport' | 'configPath'>;
+const fixtureByDependencies = new WeakMap<Dependencies, FixtureRuntimeOptions>();
+
+export function fixtureConfiguration(region = 'amazon.com.br', language = 'pt-BR'): Configuration {
+  return { schemaVersion: 1, amazon: { region, language }, authentication: { timeoutSeconds: 30 },
+    credentialStore: { read: { command: process.execPath, args: [], inheritEnv: [] },
+      write: { command: process.execPath, args: [], inheritEnv: [] } } };
+}
+
+function memoryRuntime(configuration: Configuration | null, initial: RegistrationRecord | null | 'invalid') {
+  let revision = 1;
+  let snapshot: ConfigurationSnapshot | undefined = configuration ? { configuration, revision: String(revision) } : undefined;
+  let value = initial;
+  let locked = false;
+  const repository: ConfigurationRepository = {
+    location: path.join(os.tmpdir(), 'synthetic-config.json'),
+    async read() { return snapshot; },
+    async create(config) {
+      if (locked || snapshot) throw new OperationError('conflict', 'CONFIGURATION_CONFLICT');
+      return snapshot = { configuration: config, revision: String(++revision) };
+    },
+    async replace(expected, config) {
+      if (locked || !snapshot || snapshot.revision !== expected) throw new OperationError('conflict', 'CONFIGURATION_CONFLICT');
+      return snapshot = { configuration: config, revision: String(++revision) };
+    },
+    async withCurrent(expected, action) {
+      if (locked || !snapshot || snapshot.revision !== expected) throw new OperationError('conflict', 'CONFIGURATION_CONFLICT');
+      locked = true;
+      try { return await action(snapshot); } finally { locked = false; }
     },
   };
+  const store: CredentialStore = {
+    async read() {
+      if (value === 'invalid') throw new OperationError('Credential registration is invalid', 'CREDENTIAL_INVALID');
+      return value ? { state: 'present', registration: value } : { state: 'missing' };
+    },
+    async write(registration) { value = registration; return { state: 'acknowledged' }; },
+  };
+  return { options: { repository, store: () => store }, setRegistration(next: typeof value) { value = next; } };
+}
+
+export function fixtureOptions(deps: Dependencies): FixtureRuntimeOptions {
+  const value = fixtureByDependencies.get(deps);
+  if (!value) throw new Error('Missing test runtime fixture');
+  return value;
+}
+
+export async function runFixture(argv: readonly string[], deps: Dependencies, policy?: AuthorizationPolicy): Promise<number> {
+  const { run } = await import('../src/adapters/cli/run.js');
+  return run(argv, deps, { ...fixtureOptions(deps), policy });
+}
+
+/** Test-only compatible external command backend; no application credential file. */
+export function provisionFixture(configured = true, seeded = true) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'alexa-v1-fixture-'));
+  const location = path.join(directory, 'config.json');
+  const storage = path.join(directory, 'synthetic-credential.json');
+  const configuration = fixtureConfiguration();
+  configuration.credentialStore = {
+    read: { command: process.execPath, args: ['-e',
+      "const fs=require('node:fs');try{process.stdout.write(fs.readFileSync(process.argv[1]));}catch(e){if(e.code!=='ENOENT')process.exitCode=1;}", storage], inheritEnv: [] },
+    write: { command: process.execPath, args: ['-e',
+      "const fs=require('node:fs');fs.writeFileSync(process.argv[1],fs.readFileSync(0),{mode:0o600});", storage], inheritEnv: [] },
+  };
+  if (configured) fs.writeFileSync(location, JSON.stringify(configuration), { mode: 0o600 });
+  if (seeded) fs.writeFileSync(storage, JSON.stringify(registration()), { mode: 0o600 });
+  return { location, storage, configuration, cleanup() { fs.rmSync(directory, { recursive: true, force: true }); } };
 }
 
 const WRITE_METHODS = [
