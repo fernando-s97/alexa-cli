@@ -177,3 +177,19 @@ test('one exact Node runtime is shared by local development, npm and all CI jobs
   assert.equal((ci.match(/node-version-file: \.nvmrc/g) ?? []).length, 2);
   assert.doesNotMatch(ci, /node-version:/);
 });
+
+test('V1 source has no legacy credential ingress or raw export adapter', () => {
+  const files = sourceFiles(path.join(ROOT, 'src'));
+  for (const file of files) {
+    const source = fs.readFileSync(file, 'utf8');
+    // Only deliberate rejection of the old environment name is permitted.
+    if (file.endsWith(path.join('configuration', 'contract.ts')) ||
+        file.endsWith(path.join('credentials', 'command-store.ts'))) continue;
+    assert.doesNotMatch(source, /ALEXA_REGISTRATION|ALEXA_AMAZON_PAGE|ALEXA_PROXY_PORT|ALEXA_ACCEPT_LANGUAGE|stdoutIsTTY|EnvironmentCredentialProvider/, file);
+  }
+  for (const obsolete of ['bootstrap/execution.ts', 'infrastructure/alexa/login.ts',
+    'infrastructure/alexa/config.ts', 'infrastructure/credentials/environment-provider.ts',
+    'adapters/cli/argv.ts', 'adapters/stdio/diagnostics.ts']) {
+    assert.equal(fs.existsSync(path.join(ROOT, 'src', obsolete)), false, obsolete);
+  }
+});

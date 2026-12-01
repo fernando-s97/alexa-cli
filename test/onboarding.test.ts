@@ -75,3 +75,58 @@ test('executable stdio MCP discovers and authenticates against external command 
     assert.deepEqual(await names(), before);
   } finally { await client.close(); fixture.cleanup(); }
 });
+
+test('independent CLI and running MCP share authoritative configuration and external credentials', { timeout: 120000 }, async () => {
+  const fixture = provisionFixture(true, false);
+  const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
+  // A former registration ingress must not silently bypass the configured store.
+  const obsolete = { ...env, ALEXA_REGISTRATION: JSON.stringify({ localCookie: 'session=synthetic; csrf=synthetic', csrf: 'synthetic' }) };
+  const cli = (args: string[], input?: string) => spawnSync(process.execPath,
+    ['-r', preload, entry, '--config', fixture.location, ...args],
+    { cwd: ROOT, env: obsolete, input, encoding: 'utf8', timeout: 30000 });
+  const client = new Client({ name: 'shared-store-fixture', version: '1' });
+  const transport = new StdioClientTransport({
+    command: process.execPath, args: ['-r', preload, entry, '--mcp', '--config', fixture.location],
+    cwd: ROOT, env: obsolete, stderr: 'pipe',
+  });
+  try {
+    await client.connect(transport);
+    const names = (await client.listTools()).tools.map(t => t.name).sort();
+    const absent = cli(['getDevices']);
+    assert.equal(absent.status, 2);
+    assert.match(absent.stderr, /CREDENTIAL_MISSING/);
+    const missing = await client.callTool({ name: 'getDevices' });
+    assert.equal(missing.isError, true);
+    assert.match(JSON.stringify(missing.content), /CREDENTIAL_MISSING/);
+    assert.equal(fs.existsSync(fixture.storage), false);
+
+    const login = cli(['login']);
+    assert.equal(login.status, 0, login.stderr);
+    assert.equal(JSON.parse(login.stdout).state, 'ready');
+    assert.equal(fs.existsSync(fixture.storage), true);
+    assert.doesNotMatch(login.stdout + login.stderr, new RegExp(REFRESH_SENTINEL));
+    const before = await client.callTool({ name: 'getDevices' });
+    assert.deepEqual(before.structuredContent, { result: { method: 'getDevices' } });
+
+    const cliStatus = cli(['config', 'status']);
+    assert.equal(cliStatus.status, 0, cliStatus.stderr);
+    const revision = JSON.parse(cliStatus.stdout).revision;
+    const updated = cli(['config', 'update', '--expected-revision', revision], JSON.stringify(fixture.configuration));
+    assert.equal(updated.status, 0, updated.stderr);
+    const next = JSON.parse(updated.stdout).revision;
+    assert.notEqual(next, revision);
+    const mcpStatus = await client.callTool({ name: 'get_config_status' });
+    const observed = (mcpStatus.structuredContent as { result?: { revision: string } } | undefined)?.result;
+    assert.equal(observed?.revision, next);
+    assert.deepEqual((await client.callTool({ name: 'getDevices' })).structuredContent, { result: { method: 'getDevices' } });
+
+    fs.rmSync(fixture.storage);
+    const revoked = await client.callTool({ name: 'getDevices' });
+    assert.equal(revoked.isError, true);
+    assert.equal(revoked.structuredContent, undefined);
+    assert.match(JSON.stringify(revoked.content), /CREDENTIAL_MISSING/);
+    assert.equal(cli(['login']).status, 0);
+    assert.deepEqual((await client.callTool({ name: 'getDevices' })).structuredContent, { result: { method: 'getDevices' } });
+    assert.deepEqual((await client.listTools()).tools.map(t => t.name).sort(), names);
+  } finally { await client.close(); fixture.cleanup(); }
+});

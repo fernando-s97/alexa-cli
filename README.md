@@ -78,7 +78,7 @@ On Windows use JSON-escaped absolute Windows paths. No secret belongs in this co
 
 ## Operations and exit codes
 
-See [the command reference](docs/commands.md) and command help. Examples: `getDevices`, `speak --serialOrName Kitchen --text hello`, `textCommand --serialOrName Kitchen --text hello`. Use `str:20` when a string must not be coerced to a number. Avoid retrying a dispatched mutation when the outcome is uncertain.
+See [the command reference](docs/commands.md) and command help. Examples: `getDevices`, `sendSequenceCommand --serialOrName Kitchen --command speak --value hello`, `sendSequenceCommand --serialOrName Kitchen --command textCommand --value hello`. Use `str:20` when a string must not be coerced to a number. Avoid retrying a dispatched mutation when the outcome is uncertain.
 
 | Exit code | Meaning |
 | --- | --- |
