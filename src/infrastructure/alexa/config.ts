@@ -1,5 +1,5 @@
 import { CliError, OperationError } from '../../shared/errors';
-import type { RegistrationRecord } from './session';
+import type { RegistrationRecord } from '../../application/credentials/registration';
 
 export const DEFAULT_AMAZON_PAGE = 'amazon.com.br';
 export const DEFAULT_ACCEPT_LANGUAGE = 'pt-BR';
