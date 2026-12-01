@@ -239,20 +239,25 @@ test('Windows native ACLs reject unsafe grants and directory junctions', { skip:
     await assert.rejects(repository.read(), hasCode('CONFIGURATION_UNAVAILABLE'));
     await assert.rejects(service.update(initial.revision, config('amazon.com')), hasCode('CONFIGURATION_UNAVAILABLE'));
   } finally { await acl(location, '/remove:g', '*S-1-1-0'); }
-  assert.equal((await repository.read())?.revision, initial.revision);
+  const restoredFile = await repository.read();
+  assert.ok(restoredFile);
+  assert.deepEqual(restoredFile.configuration, initial.configuration);
+  // Changing the DACL updates filesystem metadata, so obtain its new revision.
   await acl(dir, '/grant', '*S-1-1-0:(OI)(CI)(M)');
   try {
     await assert.rejects(repository.read(), hasCode('CONFIGURATION_UNAVAILABLE'));
-    await assert.rejects(service.update(initial.revision, config('amazon.com')), hasCode('CONFIGURATION_UNAVAILABLE'));
+    await assert.rejects(service.update(restoredFile.revision, config('amazon.com')), hasCode('CONFIGURATION_UNAVAILABLE'));
   } finally { await acl(dir, '/remove:g', '*S-1-1-0'); }
-  assert.equal((await repository.read())?.revision, initial.revision);
+  const restoredDirectory = await repository.read();
+  assert.ok(restoredDirectory);
+  assert.deepEqual(restoredDirectory.configuration, initial.configuration);
   const junction = path.join(dir, 'junction');
   await symlink(dir, junction, 'junction');
   try {
     const alias = new FileConfigurationRepository(path.join(junction, 'config.json'));
     await assert.rejects(alias.read(), hasCode('CONFIGURATION_UNAVAILABLE'));
   } finally { await rm(junction); }
-  const next = await service.update(initial.revision, config('amazon.com'));
+  const next = await service.update(restoredDirectory.revision, config('amazon.com'));
   assert.equal((await repository.read())?.revision, next.revision);
 }));
 
