@@ -1,0 +1,108 @@
+# WP6 — Public-readiness baseline and verification plan
+
+Status: preliminary, open for review; no readiness or legal clearance claimed.
+Reviewed: 2026-12-01. Governing requirements: [issue #26](https://github.com/fernando-s97/alexa-cli/issues/26).
+Baseline: [b40fcea24034ddd9a28b161755b81c5cfab0f7f5](https://github.com/fernando-s97/alexa-cli/commit/b40fcea24034ddd9a28b161755b81c5cfab0f7f5), verified as main at inspection. No marketplace publication, registry registration, deployment or visibility change.
+
+## 1. Repository inventory
+
+- Private package 0.1.0; executable bin/alexa-cli.js loads dist/src/cli.js; no clean tarball installation demonstrated. README documents checkout installation and stdio configuration.
+- Shared core and configuration/authentication contract: ADR 0002. Generated operation and permission inventory: docs/commands.md. Administrative tools are discoverable before authentication; functional operations require a verified session. Full per-operation classification and security enforcement review belong to WP7.
+- Direct runtime dependencies: MCP SDK 1.32.2, alexa-cookie2 5.0.6, alexa-remote2 8.1.1, commander 15.1.0, https 1.0.0, zod 4.6.7. Upstream integration is unofficial. Review whether the npm https package is necessary instead of node:https; do not remove without usage and contract tests.
+- Development: native TypeScript 7.0.2 via alias, TypeScript 6.0.3 for lint ecosystem, ESLint 10.16.0, typescript-eslint 8.74.0; preserve the recently migrated compiler unless evidence requires changes.
+- CI: Ubuntu primary check (lockfile consistency, upstream verification, lint, typecheck, tests, audit, signatures, SBOM); macOS and Windows compatibility checks (install, upstream, lint, typecheck, tests). Historical results in #26 are not evidence for this revision. No test execution performed in this review.
+- Related: #17 accepted baseline, #13 architecture, #11 startup measurement, #15 toolchain. No open PR returned during initial search.
+- LICENSE and AGENTS.md root paths returned 404. This is not a full tree or history inventory.
+
+### Lockfile inventory
+
+Parsed all 274 non-root package entries at the baseline. Counts include platform-optional packages and nested copies, not unique projects or guaranteed bundled contents.
+
+| License declaration | Runtime/non-dev | Dev |
+| --- | ---: | ---: |
+| MIT | 156 | 61 |
+| Apache-2.0 | 0 | 34 |
+| BSD-2-Clause | 1 | 6 |
+| BSD-3-Clause | 2 | 1 |
+| ISC | 8 | 3 |
+| BlueOak-1.0.0 | 0 | 2 |
+| Total | 167 | 107 |
+
+No missing license metadata in this snapshot. This is a metadata inventory, not proof of license compliance. Verify actual license files, notices, SPDX exceptions, package contents, contributor rights and any vendored artifacts before choosing a license or redistributing.
+
+## 2. Runtime investigation
+
+The baseline package and .nvmrc specify exactly 24.22.3; .npmrc enables engine-strict and ignore-scripts. The latter is an independent security control and must remain.
+
+| Dependency | Declared Node engine |
+| --- | --- |
+| commander 15.1.0 | >=22.12.0 |
+| eslint 10.16.0 and several ESLint internals | ^20.19.0 or ^22.13.0 or >=24 |
+| MCP SDK 1.32.2 | >=18 |
+| alexa-cookie2 / alexa-remote2 | >=16.0.0 |
+| native compiler 7.0.2 | >=16.20.0 |
+| typescript-eslint 8.74.0 | ^18.18.0 or ^20.9.0 or >=21.1.0 |
+
+22.13.0 is the lowest candidate on the Node 22 line satisfying these declared constraints. A lower line would require at least reconsidering Commander; Node 20 is not a maintained target at review date. Do not infer runtime behavior from metadata. Node 22 remains LTS as of review, but early 22.13.0 does not incorporate subsequent security fixes. Sources: [release status](https://nodejs.org/en/about/previous-releases), [October 2026 security releases](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases).
+
+Proposed experiment: on an isolated branch, remove repository engine-strict while retaining ignore-scripts; audit all direct/transitive engines and actual API usage, runtime-specific tests and native compiler binaries; generate lockfile with npm, run clean install, lint, typecheck, upstream checks and test suite at candidate lower bound and a security-patched exact Node 22 reference. Use disposable, synthetic-only environments for older patch testing. Validate the reference across Linux/macOS/Windows; verify installed package and stdout purity. Record exact Node/npm versions, OS/arch, commit, run IDs, all failures/skips and artifact hashes. Determine the advisory minimum from evidence, not this proposal. Do not introduce a runtime-only rejection or a permanent multi-major matrix. Document minimum vs exact supported reference vs best effort, and review the reference at security updates and before Node 22 EOL.
+
+## 3. Host requirements and evidence matrix
+
+Sources consulted 2026-12-01. Satisfied means documentary baseline evidence only, not a real-host test. Missing means work required; unsupported means out of scope for local-first architecture; externally gated means rights, policy, publication or host access. No surface has been certified.
+
+| Surface | Requirement / applicable route | Baseline assessment | Official source |
+| --- | --- | --- | --- |
+| OpenAI Codex local / desktop-only plugin | Local stdio launch configuration, plugin manifest, local executor declaration as applicable | Stdio exists; packaging, validation, lifecycle and host tests missing | [Package](https://developers.openai.com/plugins/build/plugins), [Desktop-only](https://developers.openai.com/plugins/deploy/desktop-only) |
+| ChatGPT desktop-local plugin | Desktop execution/eligibility and supported manifest; workspace and universal distribution are distinct | Missing package; real desktop support/access not tested; external review gated | [Desktop-only](https://developers.openai.com/plugins/deploy/desktop-only), [Submission](https://developers.openai.com/plugins/deploy/submission) |
+| ChatGPT web / cloud-only | Remote reachable MCP for cloud execution, where required | Unsupported by local-only design; no remote workaround | [Submission](https://developers.openai.com/plugins/deploy/submission) |
+| Claude Desktop chat | Local MCPB extension, installable bundle and launch metadata | Stdio exists; MCPB and clean install/uninstall evidence missing | [Local MCP](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) |
+| Claude Code | Plugin manifest and MCP component configuration; local launch | Manual MCP setup documented; plugin package and current revision host tests missing | [Manifest reference](https://code.claude.com/docs/en/plugins/manifest-reference) |
+| Claude Cowork | Plugin-local MCP execution; host permissions and actual execution environment | Packaging and host tests missing; do not infer access to local executables/store | [Use plugins](https://support.claude.com/en/articles/13837440-use-plugins-in-claude) |
+| Claude web/chat plugin-local MCP | Plugin-local MCP does not execute in chat; Desktop extension is a distinct route | Unsupported for plugin-local route | [Use plugins](https://support.claude.com/en/articles/13837440-use-plugins-in-claude) |
+| Cursor | Local command MCP, mcp.json, plugin packaging and trust/approval | Manual stdio route applicable; plugin manifest specifics and local lifecycle unverified; marketplace review out of scope | [MCP](https://cursor.com/docs/mcp), [Marketplace security](https://prod.cursor.com/help/security-and-privacy/marketplace-security) |
+| Antigravity App/IDE/CLI | Local stdio where supported, plugin-root mcp_config.json and plugin manifest | Packaging missing; test each surface separately | [MCP](https://antigravity.google/docs/mcp?hl=en), [Build plugins](https://antigravity.google/docs/build-plugins/) |
+| MCP Registry | Versioned server.json, namespace/package ownership and registry validation | Metadata missing; public package/registration intentionally out of scope; validate privately where feasible | [Requirements](https://github.com/modelcontextprotocol/registry/blob/main/docs/reference/server-json/official-registry-requirements.md), [Generic metadata](https://github.com/modelcontextprotocol/registry/blob/main/docs/reference/server-json/generic-server-json.md) |
+| VS Code/GitHub Copilot | Local stdio launch config and trust/approval | Optional useful manual configuration target; tests and examples missing | [MCP servers](https://code.visualstudio.com/docs/agent-customization/mcp-servers), [Configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) |
+
+Cross-cutting requirements for each applicable local surface: manifest schema validation with pinned tooling; explicit installation/update/uninstall, runtime prerequisite, trusted configuration, authentication lifecycle, operation schemas and annotations, protocol errors, data handling, user control, safety, dependency notices and support contact. None is accepted until WP8/WP9 evidence is recorded; distinguish source review, synthetic protocol tests, clean artifact tests and actual host tests. Public review/eligibility is never inferred from local technical readiness. Further host-specific documentation review remains open, particularly package schema fields, permissions, host-specific lifecycle and acceptance criteria. A Cursor plugin-document URL returned inconsistent redirected content; do not treat it as authoritative evidence until independently confirmed.
+
+## 4. Rights and public exposure
+
+- [Alexa Terms of Use](https://digprjsurvey.amazon.com/csad/help/node/201809740), [Amazon software conditions](https://digprjsurvey.amazon.co.uk/csad/help/node/GLSBYFE9MGKKQXXM) and [Developer Services Agreement](https://developer.amazon.com/support/legal/da) indicate material restrictions and program-specific conditions. Review applicable territory/account terms and distinguish software use, endpoint access, authentication, distribution and branding. These sources do not establish that this unofficial integration is authorized; no legal conclusion or permission to circumvent restrictions.
+- Candidate: Apache-2.0 ([OSI text](https://opensource.org/license/apache-2.0)), permissive with explicit contributor patent grant and notice/change obligations, or MIT ([OSI text](https://opensource.org/license/mit)), simpler permissive terms without the same explicit patent provisions. Recommend Apache-2.0 provisionally for contribution clarity, subject to owner approval, actual notice review and rights assessment. Neither grants Amazon API or trademark rights. Do not add LICENSE before approval.
+- Baseline commit metadata contains a personal contributor email. Avoid reproducing it here; include author/committer identity in the exposure review. Review linked issues, comments, CI logs/artifacts, attachments, releases, private links and contributor information before visibility changes. Full reachable history, branch/tag inventory, secret scanning, artifact/log review and any remediation are not yet completed.
+- Use a private authenticated checkout for the full audit, enumerate reachable refs, run a pinned secret scanner with redacted output, inspect tracked files and review metadata separately. Do not place raw findings in GitHub comments. Revoke/rotate confirmed exposed secrets through the owner; history rewriting requires explicit approval.
+
+## 5. Observability design inputs
+
+Current #26 source review identifies loss of causal detail between command-store, authentication service and LoginStatus. Historical WRITE_UNCERTAIN remains unexplained. Keep high-level error and uncertainty semantics; no extra write or automatic replay.
+
+Proposed shared port: typed, versioned, allowlisted diagnostic events with explicit operation/request and login attempt correlation, safe opaque configuration reference where appropriate, component, stage, outcome, reason, elapsed monotonic duration, configured deadline, and dispatch certainty. Translate only safe subreasons and correlation IDs into CLI/MCP errors/status; stderr JSON-lines or human-readable formatting, never protocol stdout. No persistence or export by default. Use finite event codes/fields and bounded sink behavior, not generic Error serialization. Distinguish application diagnostics from user-facing business results. Define bounded low-cardinality counters and durations; avoid IDs as metric labels.
+
+Evaluate custom minimal typed port versus manual OpenTelemetry API/SDK ([instrumentation](https://opentelemetry.io/docs/languages/js/instrumentation/)). A small local port is the preliminary preference: no collector or SDK required; explicit typed boundaries protect sensitive input. Automatic instrumentation ([zero-code configuration](https://opentelemetry.io/docs/zero-code/js/configuration/)) adds capture/export/resource-detection risks and does not alone explain domain reconciliation. Defer an optional OTel bridge until a concrete requirement and privacy review. Benchmark both if needed; record decision in WP7 ADR.
+
+| Stage | Required diagnostic distinctions |
+| --- | --- |
+| Command validation / spawn | Invalid path, pre-dispatch cancellation, allowlisted spawn error, unknown dispatch |
+| Running reader/writer | Timeout vs cancellation, nonzero exit, signal, stdout/stderr limit, stdin/stream failure |
+| Read result | Invalid UTF-8, invalid JSON/schema, empty/missing, unknown |
+| Reconciliation | Baseline/precommit read, candidate verification, write acknowledgement/uncertainty, post-write readback, comparison mismatch, post-write auth verification, cleanup |
+| Runtime / operation | Startup, config revision/reservation/publication, session reuse/rotation/retirement, policy decision, gateway outcome, shutdown |
+
+Acceptance requires deterministic synthetic fixtures for each taxonomy outcome, independent CLI/MCP processes and concurrent requests, matching readback after uncertain writer, write-then-reader timeout, no secret leakage even in debug, no replay, sink-failure isolation, bounded output and protocol purity. Include safe actionable recovery, read-only status check, test durations/limits, and installed-artifact verification. Do not increase the current 15-second timeout without diagnosis and bounded configuration review. Define retention/permissions and support-bundle workflow before allowing optional persistent output.
+
+## 6. Risks and prioritized exit gates
+
+| Risk | Severity / gate | Action |
+| --- | --- | --- |
+| Unofficial endpoints, session mechanism and trademark/redistribution rights | Public exposure blocker | Owner/legal assessment; no publication or visibility change |
+| Uninspected history, logs and artifacts; contributor metadata | Public exposure blocker | Full redacted audit and owner-approved remediation |
+| Arbitrary configured executables and existing broad default access | Security review gate | Threat model, privileged configuration boundary, classify every operation; reconcile ADR 0002 explicitly |
+| Uncertain credential write without causal detail | Release blocker | Shared diagnostic taxonomy, regression fixtures and installed artifact tests |
+| Runtime claims not backed by cross-platform execution | Release blocker | Candidate/reference investigation and reproducible CI |
+| Sensitive physical/destructive/communication/history operations | Security review gate | Enforced policy, safe defaults, explicit opt-in, no destructive real tests |
+| Host manifest and runtime variance | Compatibility gate | Per-surface package verification; record inaccessible hosts |
+| Missing license approval/notices | Public exposure blocker | Owner choice and contributor/third-party rights review |
+
+Next: finish WP6 source and full exposure inventories; execute runtime experiment with exact evidence; complete host-specific matrix and risk decisions; review proposed license with owner. Then WP7 architecture/security/diagnostic implementation, WP8 private packaging, WP9 exact-revision acceptance, WP10 owner handoff. This document is a preliminary evidence record, not a replacement for the #26 checklist. No WP is marked complete.
