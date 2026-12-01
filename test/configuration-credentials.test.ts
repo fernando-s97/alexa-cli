@@ -39,6 +39,9 @@ test('configuration path selection is independent of cwd and explicit overrides 
   assert.equal(resolveConfigurationPath({ platform: 'linux', home: '/home/u', explicit: '/flag.json', env: { ALEXA_CONFIG_PATH: '/env.json' } }), '/flag.json');
   assert.throws(() => resolveConfigurationPath({ platform: 'linux', home: '/home/u', explicit: 'relative', env: { ALEXA_CONFIG_PATH: '/env.json' } }), hasCode('INVALID_CONFIG'));
   assert.throws(() => resolveConfigurationPath({ platform: 'win32', explicit: '\\root-relative.json', env: {} }), hasCode('INVALID_CONFIG'));
+  for (const explicit of ['C:\\config.json.', 'C:\\config.json ', 'C:\\NUL.json', 'C:\\file:stream', 'C:\\dir?\\config.json']) {
+    assert.throws(() => resolveConfigurationPath({ platform: 'win32', explicit, env: {} }), hasCode('INVALID_CONFIG'));
+  }
   assert.throws(() => resolveConfigurationPath({ platform: 'win32', env: {} }), hasCode('INVALID_CONFIG'));
 });
 
