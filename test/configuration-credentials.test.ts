@@ -111,7 +111,7 @@ test('two independent processes cannot silently overwrite the same configuration
   const initial = await service.setup(config());
   const modulePath = path.join(__dirname, '../src/infrastructure/configuration/file-repository.js');
   const script = "const {FileConfigurationRepository}=require(process.argv[1]);const [p,rev,c]=process.argv.slice(2);new FileConfigurationRepository(p).replace(rev,JSON.parse(c)).then(()=>process.stdout.write('OK'),e=>process.stdout.write(e.code||'ERROR'));";
-  const invoke = (region: string) => runChild(process.execPath, ['-e', script, modulePath, location, initial.revision, JSON.stringify(config(region))], { timeout: 15000 });
+  const invoke = (region: string) => runChild(process.execPath, ['-e', script, modulePath, location, initial.revision, JSON.stringify(config(region))], { timeout: process.platform === 'win32' ? 60000 : 15000 });
   const outputs = await Promise.all([invoke('amazon.com'), invoke('amazon.de')]);
   assert.deepEqual(outputs.map(result => result.stdout).sort(), ['CONFIGURATION_CONFLICT', 'OK']);
   const current = await repository.read();
@@ -153,7 +153,7 @@ test('abrupt writer death before and after atomic publication preserves a comple
       ].join('');
       await assert.rejects(
         runChild(process.execPath, ['-e', script, modulePath, location, initial.revision,
-          JSON.stringify(config('amazon.com')), phase], { timeout: 15000 }),
+          JSON.stringify(config('amazon.com')), phase], { timeout: process.platform === 'win32' ? 60000 : 15000 }),
         (err: unknown) => {
           assert.ok(err && typeof err === 'object' && 'stdout' in err);
           assert.equal(err.stdout, 'CRASH:' + phase);

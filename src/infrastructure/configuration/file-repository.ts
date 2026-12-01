@@ -37,6 +37,7 @@ $user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $trusted = @($user, 'S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 $current = $env:ALEXA_INTERNAL_ACL_TARGET
 $kind = $env:ALEXA_INTERNAL_ACL_KIND
+if ([string]::IsNullOrEmpty($current) -or $kind -notin @('file', 'directory')) { exit 1 }
 $first = $true
 $depth = 0
 $sections = [Security.AccessControl.AccessControlSections]::Owner -bor [Security.AccessControl.AccessControlSections]::Access
