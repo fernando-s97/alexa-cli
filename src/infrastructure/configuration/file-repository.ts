@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm, rmdir } from 'node:fs/promises';
@@ -23,10 +24,67 @@ function snapshot(configuration: Configuration): ConfigurationSnapshot {
   return { configuration, revision: createHash('sha256').update(JSON.stringify(configuration)).digest('hex') };
 }
 
+
+/**
+ * Windows chmod does not enforce a DACL. Use the OS-provided PowerShell and
+ * security descriptors, not localized icacls output or consumer shell commands.
+ * Conservative allow-list: effective user, SYSTEM and privileged OS principals.
+ * Reject unsupported ACEs, null DACLs and reparse points rather than guessing.
+ */
+const WINDOWS_ACL_SCRIPT = String.raw`
+$ErrorActionPreference = 'Stop'
+$user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$trusted = @($user, 'S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+$current = $env:ALEXA_INTERNAL_ACL_TARGET
+$kind = $env:ALEXA_INTERNAL_ACL_KIND
+$first = $true
+while ($current) {
+  $item = Get-Item -LiteralPath $current -Force
+  if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'unsafe path' }
+  if ((!$first -or $kind -eq 'directory') -and !$item.PSIsContainer) { throw 'not a directory' }
+  if ($first -and $kind -eq 'file' -and $item.PSIsContainer) { throw 'not a file' }
+  $acl = Get-Acl -LiteralPath $current
+  $raw = New-Object Security.AccessControl.RawSecurityDescriptor($acl.GetSecurityDescriptorBinaryForm(), 0)
+  if ($null -eq $raw.DiscretionaryAcl -or $trusted -notcontains $raw.Owner.Value) { throw 'unsafe owner or DACL' }
+  foreach ($ace in $raw.DiscretionaryAcl) {
+    if ($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback) { throw 'unsupported ACE' }
+    if ($ace.AceQualifier -eq [Security.AccessControl.AceQualifier]::AccessDenied) { continue }
+    if ($ace.AceQualifier -ne [Security.AccessControl.AceQualifier]::AccessAllowed) { throw 'unsupported ACE' }
+    $sid = $ace.SecurityIdentifier.Value
+    if ($trusted -contains $sid -or $sid -eq 'S-1-3-4') { continue }
+    $inheritOnly = ($ace.AceFlags -band [Security.AccessControl.AceFlags]::InheritOnly) -ne 0
+    if ($inheritOnly -and (!$first -or $kind -ne 'directory' -or $sid -eq 'S-1-3-0')) { continue }
+    # Ancestors may permit creation of unrelated siblings but not replacement
+    # of protected children, changing permissions/ownership, or reparse edits.
+    $mask = 0x500D0140
+    if ($first -and $kind -eq 'directory') { $mask = 0x500D0156 }
+    if ($first -and $kind -eq 'file') { $mask = 0xD00D0157 }
+    if (($ace.AccessMask -band $mask) -ne 0) { throw 'unsafe access grant' }
+  }
+  $first = $false
+  $current = [IO.Path]::GetDirectoryName($current)
+}
+`;
+
+async function verifyWindowsAcl(location: string, kind: 'file' | 'directory'): Promise<void> {
+  const root = process.env.SystemRoot;
+  if (!root || !isFullyQualifiedPath(root)) throw unavailable();
+  const executable = path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const encoded = Buffer.from(WINDOWS_ACL_SCRIPT, 'utf16le').toString('base64');
+  await new Promise<void>((resolve, reject) => {
+    execFile(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+      windowsHide: true, timeout: 10000, maxBuffer: 16384,
+      env: { SystemRoot: root, WINDIR: root, USERPROFILE: process.env.USERPROFILE,
+        TEMP: process.env.TEMP, TMP: process.env.TMP,
+        ALEXA_INTERNAL_ACL_TARGET: location, ALEXA_INTERNAL_ACL_KIND: kind },
+    }, err => { if (err) reject(unavailable()); else resolve(); });
+  });
+}
+
 async function safeParent(directory: string): Promise<void> {
   const entry = await lstat(directory);
   if (!entry.isDirectory() || entry.isSymbolicLink()) throw unavailable();
-  if (process.platform === 'win32') return; // ACL inheritance is a deployment precondition, not chmod.
+  if (process.platform === 'win32') { await verifyWindowsAcl(directory, 'directory'); return; }
   const uid = process.getuid?.();
   // Canonical ancestor chain: permit system-owned sticky temporary directories,
   // but reject other writable or untrusted directories. Same-user code is trusted.
@@ -60,6 +118,7 @@ export class FileConfigurationRepository implements ConfigurationRepository {
       const secure = (info: typeof entry) => process.platform === 'win32' ||
         (info.uid === process.getuid?.() && (info.mode & 0o077) === 0);
       if (!secure(entry)) throw unavailable();
+      if (process.platform === 'win32') await verifyWindowsAcl(this.location, 'file');
       const handle = await open(this.location, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
       try {
         const actual = await handle.stat();
@@ -130,6 +189,10 @@ export class FileConfigurationRepository implements ConfigurationRepository {
       // Local resource reservation only. Never break a stale reservation automatically:
       // after an abrupt process death, an operator can remove it after stopping writers.
       await mkdir(reservation, { mode: 0o700 });
+      if (process.platform === 'win32') {
+        try { await verifyWindowsAcl(reservation, 'directory'); }
+        catch (err) { try { await rmdir(reservation); } catch { /* fail closed */ } throw err; }
+      }
     } catch (err) {
       if (code(err) === 'EEXIST') throw conflict();
       throw unavailable();
@@ -149,7 +212,10 @@ export class FileConfigurationRepository implements ConfigurationRepository {
     try {
       const handle = await open(temporary, 'wx', 0o600);
       created = true;
-      try { await handle.writeFile(value, 'utf8'); await handle.sync(); }
+      try {
+        if (process.platform === 'win32') await verifyWindowsAcl(temporary, 'file');
+        await handle.writeFile(value, 'utf8'); await handle.sync();
+      }
       finally { await handle.close(); }
       await rename(temporary, this.location);
       created = false;
