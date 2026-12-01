@@ -1,6 +1,6 @@
 # ADR 0001 — Shared local execution
 
-Status: accepted architecture, implemented in PR #14; pending owner review and merge.
+Status: accepted historical architecture, implemented and merged in PR #14. [ADR 0002](0002-configuration-and-authentication.md) supersedes all incompatible credential, authentication, adapter and compatibility decisions. The environment-injection and export flow below is historical, not a supported V1 interface.
 
 Source requirements: [issue #13](https://github.com/fernando-s97/alexa-cli/issues/13).
 Baseline commit: `addced4601799cc9a6818a51b6dc56c082dbf50f` (tree `ec30cff1d6d403bc9d7d3af98a517acdd90d153d`).

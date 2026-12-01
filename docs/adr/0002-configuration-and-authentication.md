@@ -1,6 +1,6 @@
 # ADR 0002 — Configuration, external credentials and authentication across CLI and MCP
 
-**Status:** accepted system design (owner approval); implementation and consumer acceptance pending.  
+**Status:** accepted system design (owner approval). Implementation tracking and exact CI evidence: [issue #17](https://github.com/fernando-s97/alexa-cli/issues/17). Consumer acceptance remains separate.  
 **Related:** #17, #13, PR #18; extends [ADR 0001](0001-shared-local-execution.md).  
 **Evidence:** [seven-spike report](../spikes/0002-auth-config-system-design.md). Baseline #14 merged to main at `b0b077f537dacab2010b28fadb36e527a99e3e2a`.
 

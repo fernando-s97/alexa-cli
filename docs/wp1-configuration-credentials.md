@@ -1,6 +1,6 @@
 # WP1 — Configuration and external credential contracts
 
-Status: implementation candidate; pending CI and review. Tracks #17 and [ADR 0002](adr/0002-configuration-and-authentication.md).
+Status: accepted and merged in [PR #22](https://github.com/fernando-s97/alexa-cli/pull/22). Tracks #17 and [ADR 0002](adr/0002-configuration-and-authentication.md).
 
 ## Scope and boundaries
 
@@ -20,7 +20,7 @@ On POSIX, reject unsafe ownership/modes and links, require user-owned config fil
 
 ## Evidence
 
-New tests in test/configuration-credentials.test.ts exercise path precedence, no implicit writes, validation, revision conflicts, invalid recovery, independent process writers, orphan reservation fail-closed recovery, POSIX mode/link rejection, synthetic credential stdin/stdout roundtrip, literal argv, environment filtering, malformed/missing/unavailable reads, bounds, and uncertain writes. Existing architectural guard now permits only nonsecret configuration repository file publication; all previous production regression tests remain except updated provisioning-neutral error text. CI evidence must be checked before acceptance. No live Amazon, real secret store, host or VPS needed at this stage.
+New tests in test/configuration-credentials.test.ts exercise path precedence, no implicit writes, validation, revision conflicts, invalid recovery, independent process writers, orphan reservation fail-closed recovery, POSIX mode/link rejection, synthetic credential stdin/stdout roundtrip, literal argv, environment filtering, malformed/missing/unavailable reads, bounds, and uncertain writes. Existing architectural guard now permits only nonsecret configuration repository file publication; all previous production regression tests remain except updated provisioning-neutral error text. [CI 46571275626](https://github.com/fernando-s97/alexa-cli/actions/runs/46571275626) passed Linux, macOS and Windows: 238 passes, zero failures, four platform-specific skips. Actual native DACL rejection, abrupt termination and orphan reservation, lexical POSIX link and ABA publication cases passed. No live Amazon, real secret store, host or VPS needed at this stage.
 
 ## Next gates
 
