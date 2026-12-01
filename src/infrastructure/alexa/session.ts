@@ -1,6 +1,6 @@
 import { createRequire } from 'module';
 import os from 'os';
-import { z } from 'zod';
+import type { RegistrationRecord } from '../../application/credentials/registration';
 import { AuthExpiredError, OperationError, isAuthError } from '../../shared/errors';
 import type { AlexaSession } from './types';
 import { isAmazonPage, isAmazonServiceUrl } from './config';
@@ -12,33 +12,6 @@ const WINDOWS_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/103.0.0.0 Safari/537.36';
 const LINUX_USER_AGENT =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/103.0.0.0 Safari/537.36';
-
-const registrationSchema = z.looseObject({
-  localCookie: z.string().optional(),
-  cookie: z.string().optional(),
-  csrf: z.string().optional(),
-  amazonPage: z.string().optional(),
-  macDms: z.unknown().optional(),
-});
-
-export type RegistrationRecord = z.infer<typeof registrationSchema>;
-
-export function parseRegistration(raw: string | undefined): RegistrationRecord {
-  if (raw === undefined || raw.trim() === '') {
-    throw new OperationError('ALEXA_REGISTRATION is not set', 'CREDENTIAL_MISSING');
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new OperationError('ALEXA_REGISTRATION is not valid JSON', 'CREDENTIAL_INVALID');
-  }
-  const registration = registrationSchema.safeParse(parsed);
-  if (!registration.success) {
-    throw new OperationError('ALEXA_REGISTRATION must be a JSON object with valid registration fields', 'CREDENTIAL_INVALID');
-  }
-  return registration.data;
-}
 
 function alexaRemoteVersion(): string {
   const pkg = load('alexa-remote2/package.json') as { version?: string };
