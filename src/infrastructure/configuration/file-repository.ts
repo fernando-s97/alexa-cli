@@ -194,7 +194,10 @@ export class FileConfigurationRepository implements ConfigurationRepository {
           if (!bytesRead) break;
           used += bytesRead;
         }
-        if (used > MAX_BYTES) throw new ConfigurationValidationError([': unknown;
+        if (used > MAX_BYTES) throw new ConfigurationValidationError(['$'], revision);
+        const after = await handle.stat();
+        if (invalidRevision(after) !== revision) throw conflict();
+        let data: unknown;
         try { data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, used))); }
         catch { throw new ConfigurationValidationError(['$'], revision); }
         try { return snapshot(parseConfiguration(data, isFullyQualifiedPath), after); }
