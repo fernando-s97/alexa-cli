@@ -128,6 +128,54 @@ test('orphan reservation fails closed and is recoverable only after operator cle
   await service.update(initial.revision, config('amazon.com'));
 }));
 
+test('abrupt writer death before and after atomic publication preserves a complete snapshot', async () => {
+  for (const phase of ['before', 'after']) {
+    await inFixture(async dir => {
+      const location = path.join(dir, 'config.json');
+      const repository = new FileConfigurationRepository(location);
+      const service = new ConfigurationService(repository, isFullyQualifiedPath);
+      const initial = await service.setup(config());
+      const modulePath = path.join(__dirname, '../src/infrastructure/configuration/file-repository.js');
+      // Intercept only rename in the isolated child, after the real temp file was flushed.
+      // Terminate the actual process without letting repository finally blocks execute.
+      const script = [
+        "const fs=require('node:fs/promises');const {writeSync}=require('node:fs');",
+        "const [modulePath,p,rev,c,phase]=process.argv.slice(1);",
+        "const rename=fs.rename;fs.rename=async (...args)=>{",
+        "if(phase==='after')await rename(...args);",
+        "writeSync(1,'CRASH:'+phase);process.kill(process.pid,'SIGKILL');",
+        "await new Promise(()=>{});};",
+        "const {FileConfigurationRepository}=require(modulePath);",
+        "new FileConfigurationRepository(p).replace(rev,JSON.parse(c)).catch(()=>{process.exitCode=2;});",
+      ].join('');
+      await assert.rejects(
+        runChild(process.execPath, ['-e', script, modulePath, location, initial.revision,
+          JSON.stringify(config('amazon.com')), phase], { timeout: 15000 }),
+        (err: unknown) => {
+          assert.ok(err && typeof err === 'object' && 'stdout' in err);
+          assert.equal(err.stdout, 'CRASH:' + phase);
+          return true;
+        },
+      );
+      assert.ok((await lstat(location + '.lock')).isDirectory());
+      const current = await repository.read();
+      assert.ok(current);
+      assert.equal(current.configuration.amazon.region, phase === 'before' ? 'amazon.com.br' : 'amazon.com');
+      if (phase === 'before') assert.equal(current.revision, initial.revision);
+      else assert.notEqual(current.revision, initial.revision);
+      const leftovers = (await readdir(dir)).filter(name => name.endsWith('.tmp'));
+      assert.equal(leftovers.length, phase === 'before' ? 1 : 0);
+      await assert.rejects(service.update(current.revision, config('amazon.de')), hasCode('CONFIGURATION_CONFLICT'));
+      // Operator recovery after the child has exited; no automatic lock breaking.
+      for (const name of leftovers) await rm(path.join(dir, name));
+      await rmdir(location + '.lock');
+      const recovered = await service.update(current.revision, config('amazon.de'));
+      assert.equal((await repository.read())?.revision, recovered.revision);
+      assert.deepEqual(await readdir(dir), ['config.json']);
+    });
+  }
+});
+
 test('unsafe config permissions and links fail closed on POSIX', { skip: process.platform === 'win32' }, async () => inFixture(async dir => {
   const location = path.join(dir, 'config.json');
   const target = path.join(dir, 'other.json');
