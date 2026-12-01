@@ -38,12 +38,17 @@ $trusted = @($user, 'S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1
 $current = $env:ALEXA_INTERNAL_ACL_TARGET
 $kind = $env:ALEXA_INTERNAL_ACL_KIND
 $first = $true
+$depth = 0
+$sections = [Security.AccessControl.AccessControlSections]::Owner -bor [Security.AccessControl.AccessControlSections]::Access
 while ($current) {
-  $item = Get-Item -LiteralPath $current -Force
-  if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'unsafe path' }
-  if ((!$first -or $kind -eq 'directory') -and !$item.PSIsContainer) { throw 'not a directory' }
-  if ($first -and $kind -eq 'file' -and $item.PSIsContainer) { throw 'not a file' }
-  $acl = Get-Acl -LiteralPath $current
+  if (++$depth -gt 256) { throw 'path too deep' }
+  $attributes = [IO.File]::GetAttributes($current)
+  if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'unsafe path' }
+  $isDirectory = ($attributes -band [IO.FileAttributes]::Directory) -ne 0
+  if ((!$first -or $kind -eq 'directory') -and !$isDirectory) { throw 'not a directory' }
+  if ($first -and $kind -eq 'file' -and $isDirectory) { throw 'not a file' }
+  if ($isDirectory) { $acl = [IO.Directory]::GetAccessControl($current, $sections) }
+  else { $acl = [IO.File]::GetAccessControl($current, $sections) }
   $raw = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
   if ($null -eq $raw.DiscretionaryAcl -or $trusted -notcontains $raw.Owner.Value) { throw 'unsafe owner or DACL' }
   foreach ($ace in $raw.DiscretionaryAcl) {
@@ -62,8 +67,11 @@ while ($current) {
     if (($ace.AccessMask -band $mask) -ne 0) { throw 'unsafe access grant' }
   }
   $first = $false
-  $current = [IO.Path]::GetDirectoryName($current)
+  $parent = [IO.Path]::GetDirectoryName($current)
+  if ($parent -eq $current) { throw 'invalid ancestor chain' }
+  $current = $parent
 }
+exit 0
 `;
 
 async function verifyWindowsAcl(location: string, kind: 'file' | 'directory'): Promise<void> {
@@ -73,11 +81,16 @@ async function verifyWindowsAcl(location: string, kind: 'file' | 'directory'): P
   const encoded = Buffer.from(WINDOWS_ACL_SCRIPT, 'utf16le').toString('base64');
   await new Promise<void>((resolve, reject) => {
     execFile(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
-      windowsHide: true, timeout: 10000, maxBuffer: 16384,
+      windowsHide: true, timeout: 15000, maxBuffer: 16384,
       env: { SystemRoot: root, WINDIR: root, USERPROFILE: process.env.USERPROFILE,
+        PATH: path.join(root, 'System32'), COMSPEC: path.join(root, 'System32', 'cmd.exe'),
         TEMP: process.env.TEMP, TMP: process.env.TMP,
         ALEXA_INTERNAL_ACL_TARGET: location, ALEXA_INTERNAL_ACL_KIND: kind },
-    }, err => { if (err) reject(unavailable()); else resolve(); });
+    }, err => {
+      if (!err) { resolve(); return; }
+      if (err.killed) { reject(new OperationError('Windows ACL inspection timed out', 'CONFIGURATION_UNAVAILABLE')); return; }
+      reject(unavailable());
+    });
   });
 }
 
@@ -213,6 +226,7 @@ export class FileConfigurationRepository implements ConfigurationRepository {
       }
     } catch (err) {
       if (code(err) === 'EEXIST') throw conflict();
+      if (err instanceof OperationError) throw err;
       throw unavailable();
     }
     try { return await action(); }
