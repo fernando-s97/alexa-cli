@@ -76,10 +76,10 @@ export function createAdministrativeExecutor({ config, authority, authentication
       if (!operation) return administrativeFailure('UNKNOWN_OPERATION');
       const validated = operation.input.safeParse(input);
       if (!validated.success) return administrativeFailure('INVALID_INPUT');
-      if (!isKnownPermission(operation.permission) || !policy.allows(operation.permission, { transport }, validated.data)) {
-        return administrativeFailure('FORBIDDEN');
-      }
       try {
+        if (!isKnownPermission(operation.permission) || !policy.allows(operation.permission, { transport }, validated.data)) {
+          return administrativeFailure('FORBIDDEN');
+        }
         const value = validated.data;
         switch (operation.name) {
           case 'get_config_status': return success(await config.status());

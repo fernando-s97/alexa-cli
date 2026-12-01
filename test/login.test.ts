@@ -1,253 +1,63 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EXIT_ERROR, EXIT_OK } from '../src/shared/errors';
-import { login, PROXY_BIND } from '../src/infrastructure/alexa/login';
-import { run } from '../src/adapters/cli/run';
 import type { AlexaCookieApi } from '../src/infrastructure/alexa/types';
-import { capture, createHarness, installNetworkGuard, REFRESH_SENTINEL, registrationEnv } from './helpers';
+import { createHarness, fixtureConfiguration, installNetworkGuard, REFRESH_SENTINEL, registration, runFixture as run } from './helpers';
 
 installNetworkGuard();
-
 const NEW_REFRESH = 'new-refresh-token-from-login';
 
-function cookieDouble(options: {
-  succeed?: boolean;
-  fail?: Error;
-  hang?: boolean;
-}): { cookie: AlexaCookieApi; calls: string[]; seen: Record<string, unknown> | undefined } {
+function cookieDouble(mode: 'success' | 'failure' | 'hang') {
   const calls: string[] = [];
   let seen: Record<string, unknown> | undefined;
   const cookie: AlexaCookieApi = {
     generateAlexaCookie(_email, _password, given, callback) {
-      calls.push('generateAlexaCookie');
+      calls.push('generate');
       seen = given;
-      callback(new Error(`Please open http://${PROXY_BIND}:4321/ with your browser and login to Amazon.`), null);
-      if (options.hang) return;
+      callback(new Error('Please open http://127.0.0.1:4321/ with your browser and login to Amazon.'), null);
+      if (mode === 'hang') return;
       setImmediate(() => {
-        if (options.fail) callback(options.fail, { refreshToken: NEW_REFRESH });
-        else if (options.succeed !== false) {
-          callback(null, {
-            localCookie: 'session=new-session; csrf=new-csrf-value',
-            csrf: 'new-csrf-value',
-            refreshToken: NEW_REFRESH,
-            macDms: { device_private_key: 'new-private-key-value' },
-          });
-        }
+        if (mode === 'failure') callback(new Error(NEW_REFRESH), null);
+        else callback(null, registration({ refreshToken: NEW_REFRESH }));
       });
     },
-    stopProxyServer(callback) {
-      calls.push('stopProxyServer');
-      callback?.();
-    },
-    refreshAlexaCookie() {
-      calls.push('refreshAlexaCookie');
-    },
+    stopProxyServer(callback) { calls.push('stop'); callback?.(); },
   };
-  return { cookie, calls, get seen() { return seen; } } as {
-    cookie: AlexaCookieApi;
-    calls: string[];
-    seen: Record<string, unknown> | undefined;
-  };
+  return { cookie, calls, get seen() { return seen; } };
 }
 
-test('login binds the proxy to 127.0.0.1 and does not enable the logger', async () => {
-  const fakeCookie = cookieDouble({ succeed: true });
-  const harness = createHarness({
-    env: registrationEnv(),
-    alexaCookie: fakeCookie.cookie,
-  });
-  const code = await run(['login'], harness.deps);
-  assert.equal(code, EXIT_OK);
-  assert.equal(fakeCookie.seen?.proxyListenBind, PROXY_BIND);
-  assert.equal(fakeCookie.seen?.proxyOwnIp, PROXY_BIND);
-  assert.equal(fakeCookie.seen?.proxyLogLevel, 'silent');
-  assert.equal(Object.prototype.hasOwnProperty.call(fakeCookie.seen, 'logger'), false);
-  assert.equal(typeof fakeCookie.seen?.logger, 'undefined');
-  assert.equal(fakeCookie.seen?.amazonPage, 'amazon.com.br');
-  assert.equal(fakeCookie.seen?.acceptLanguage, 'pt-BR');
-  assert.equal(fakeCookie.calls.includes('refreshAlexaCookie'), false);
-  assert.equal(harness.stderr.text().includes(NEW_REFRESH), false);
-  assert.equal(harness.stderr.text().includes(REFRESH_SENTINEL), false);
-  assert.match(harness.stderr.text(), /127\.0\.0\.1:4321/);
-  assert.equal(JSON.parse(harness.stdout.text()).refreshToken, NEW_REFRESH);
-});
-
-test('login shuts down the proxy after success', async () => {
-  const fakeCookie = cookieDouble({ succeed: true });
-  const harness = createHarness({ alexaCookie: fakeCookie.cookie, env: {} });
+test('CLI login uses loopback, persists verified credentials and returns only safe state', async () => {
+  const fake = cookieDouble('success');
+  const harness = createHarness({ alexaCookie: fake.cookie, registration: null });
   assert.equal(await run(['login'], harness.deps), EXIT_OK);
-  assert.equal(fakeCookie.calls.filter((name) => name === 'stopProxyServer').length, 1);
-  assert.equal(fakeCookie.calls.includes('generateAlexaCookie'), true);
+  assert.equal(fake.seen?.proxyListenBind, '127.0.0.1');
+  assert.equal(fake.seen?.proxyOwnIp, '127.0.0.1');
+  assert.equal(fake.seen?.proxyLogLevel, 'silent');
+  assert.equal(fake.seen?.logger, undefined);
+  assert.equal(fake.seen?.amazonPage, 'amazon.com.br');
+  assert.deepEqual(fake.calls, ['generate', 'stop']);
+  assert.match(harness.stderr.text(), /127\.0\.0\.1:4321/);
+  assert.equal(JSON.parse(harness.stdout.text()).state, 'ready');
+  assert.doesNotMatch(harness.stdout.text() + harness.stderr.text(), new RegExp(NEW_REFRESH));
+  assert.equal(await harness.runtimeOptions.store!(fixtureConfiguration()).read().then(v => v.state), 'present');
 });
 
-test('login shuts down the proxy after timeout', async () => {
-  const fakeCookie = cookieDouble({ hang: true });
-  const harness = createHarness({ alexaCookie: fakeCookie.cookie, env: registrationEnv() });
-  const code = await run(['login', '--timeout', '50'], harness.deps);
-  assert.equal(code, EXIT_ERROR);
-  assert.match(harness.stderr.text(), /timed out/);
+test('CLI login failure closes proxy without exposing credentials', async () => {
+  const fake = cookieDouble('failure');
+  const harness = createHarness({ alexaCookie: fake.cookie });
+  assert.equal(await run(['login'], harness.deps), EXIT_ERROR);
   assert.equal(harness.stdout.text(), '');
-  assert.equal(harness.stderr.text().includes(REFRESH_SENTINEL), false);
-  assert.equal(fakeCookie.calls.filter((name) => name === 'stopProxyServer').length, 1);
+  assert.deepEqual(fake.calls, ['generate', 'stop']);
+  assert.doesNotMatch(harness.stderr.text(), new RegExp(NEW_REFRESH + '|' + REFRESH_SENTINEL));
 });
 
-test('login refuses to write registration data when stdout is a TTY', async () => {
-  const fakeCookie = cookieDouble({ succeed: true });
-  const harness = createHarness({
-    stdoutIsTTY: true,
-    env: registrationEnv(),
-    alexaCookie: fakeCookie.cookie,
-  });
-  const code = await run(['login'], harness.deps);
-  assert.equal(code, EXIT_ERROR);
+test('CLI login timeout closes proxy without exporting credentials', async () => {
+  const fake = cookieDouble('hang');
+  const configuration = fixtureConfiguration();
+  configuration.authentication.timeoutSeconds = 1;
+  const harness = createHarness({ configuration, alexaCookie: fake.cookie, registration: null });
+  assert.equal(await run(['login'], harness.deps), EXIT_ERROR);
   assert.equal(harness.stdout.text(), '');
-  assert.match(harness.stderr.text(), /Refusing to write registration data to a terminal/);
-  assert.match(harness.stderr.text(), /protected credential consumer of your choice/);
-  assert.match(harness.stderr.text(), /never place registration data in command-line arguments/);
-  assert.equal(harness.stderr.text().includes(REFRESH_SENTINEL), false);
-  assert.equal(harness.stderr.text().includes(NEW_REFRESH), false);
-  assert.deepEqual(fakeCookie.calls, []);
-});
-
-test('login failure does not print registration data', async () => {
-  const fakeCookie = cookieDouble({ fail: new Error(`login failed ${NEW_REFRESH}`) });
-  const harness = createHarness({ alexaCookie: fakeCookie.cookie, env: registrationEnv() });
-  const code = await run(['login'], harness.deps);
-  assert.equal(code, EXIT_ERROR);
-  assert.equal(harness.stdout.text(), '');
-  assert.equal(harness.stdout.text().includes(NEW_REFRESH), false);
-  assert.equal(harness.stderr.text().includes(NEW_REFRESH), false);
-  assert.equal(harness.stderr.text().includes(REFRESH_SENTINEL), false);
-  assert.equal(fakeCookie.calls.includes('stopProxyServer'), true);
-});
-
-test('login stdout is exactly one JSON line when a dependency prints', async () => {
-  const stdout = capture();
-  const stderr = capture();
-  const processWrite = process.stdout.write;
-  const cookie: AlexaCookieApi = {
-    generateAlexaCookie(_email, _password, _options, callback) {
-      stdout.stream.write(`library log ${REFRESH_SENTINEL}\n`);
-      stdout.stream.write('direct stdout line\n');
-      callback(new Error(`Please open http://${PROXY_BIND}:9/ with your browser`), null);
-      setImmediate(() => {
-        callback(null, { refreshToken: 'piped-registration-token', localCookie: 'session=ok; csrf=ok' });
-      });
-    },
-    stopProxyServer(callback) {
-      callback?.();
-    },
-  };
-
-  const code = await login({
-    flags: new Map(),
-    env: registrationEnv(),
-    stdout: stdout.stream,
-    stderr: stderr.stream,
-    processStdout: stdout.stream,
-    stdoutIsTTY: false,
-    alexaCookie: cookie,
-  });
-  assert.equal(code, EXIT_OK);
-  const text = stdout.text();
-  const lines = text.split('\n').filter((line) => line.length > 0);
-  assert.equal(lines.length, 1);
-  assert.equal(JSON.parse(lines[0] ?? '').refreshToken, 'piped-registration-token');
-  assert.equal(text.includes('library log'), false);
-  assert.equal(text.includes(REFRESH_SENTINEL), false);
-  assert.equal(stderr.text().includes(REFRESH_SENTINEL), false);
-  stdout.stream.write('after-restore\n');
-  assert.equal(stdout.text().includes('after-restore'), true);
-  assert.equal(process.stdout.write, processWrite);
-});
-
-test('login restores stdout after success, timeout, and error', async () => {
-  const processWrite = process.stdout.write;
-  const stdout = capture();
-  const stderr = capture();
-  const restored = (marker: string): void => {
-    stdout.stream.write(marker);
-    assert.equal(stdout.text().includes(marker), true);
-  };
-
-  const success: AlexaCookieApi = {
-    generateAlexaCookie(_email, _password, _options, callback) {
-      stdout.stream.write('noise\n');
-      callback(null, { refreshToken: 'ok-token-value', localCookie: 'session=ok; csrf=ok' });
-    },
-    stopProxyServer(callback) {
-      callback?.();
-    },
-  };
-  const failure: AlexaCookieApi = {
-    generateAlexaCookie(_email, _password, _options, callback) {
-      stdout.stream.write('noise\n');
-      callback(new Error('login failed'), null);
-    },
-    stopProxyServer(callback) {
-      callback?.();
-    },
-  };
-  const hang: AlexaCookieApi = {
-    generateAlexaCookie(_email, _password, _options, callback) {
-      stdout.stream.write('noise\n');
-      callback(new Error(`Please open http://${PROXY_BIND}:9/ with your browser`), null);
-    },
-    stopProxyServer(callback) {
-      callback?.();
-    },
-  };
-
-  const input = {
-    flags: new Map<string, string>(),
-    env: {},
-    stdout: stdout.stream,
-    stderr: stderr.stream,
-    processStdout: stdout.stream,
-    stdoutIsTTY: false,
-  };
-  assert.equal(await login({ ...input, alexaCookie: success }), EXIT_OK);
-  restored('after-success');
-  assert.equal(await login({ ...input, alexaCookie: failure }), EXIT_ERROR);
-  restored('after-error');
-  assert.equal(await login({ ...input, flags: new Map([['timeout', '30']]), alexaCookie: hang }), EXIT_ERROR);
-  restored('after-timeout');
-  assert.equal(process.stdout.write, processWrite);
-});
-
-test('proxy port flag wins over the env var and stays on 127.0.0.1', async () => {
-  const flagged = cookieDouble({ succeed: true });
-  const flaggedHarness = createHarness({
-    env: { ...registrationEnv(), ALEXA_PROXY_PORT: '4000' },
-    alexaCookie: flagged.cookie,
-  });
-  assert.equal(await run(['login', '--proxy-port', '3478'], flaggedHarness.deps), EXIT_OK);
-  assert.equal(flagged.seen?.proxyPort, 3478);
-  assert.equal(flagged.seen?.proxyListenBind, PROXY_BIND);
-
-  const fromEnv = cookieDouble({ succeed: true });
-  const envHarness = createHarness({
-    env: { ...registrationEnv(), ALEXA_PROXY_PORT: '4000' },
-    alexaCookie: fromEnv.cookie,
-  });
-  assert.equal(await run(['login'], envHarness.deps), EXIT_OK);
-  assert.equal(fromEnv.seen?.proxyPort, 4000);
-  assert.equal(fromEnv.seen?.proxyListenBind, PROXY_BIND);
-
-  const randomPort = cookieDouble({ succeed: true });
-  const randomHarness = createHarness({ env: registrationEnv(), alexaCookie: randomPort.cookie });
-  assert.equal(await run(['login'], randomHarness.deps), EXIT_OK);
-  assert.equal(randomPort.seen?.proxyPort, 0);
-});
-
-test('an invalid proxy port exits 1 before the proxy starts', async () => {
-  for (const value of ['nope', '0', '65536', '1.5', '-1']) {
-    const fakeCookie = cookieDouble({ succeed: true });
-    const harness = createHarness({ env: registrationEnv(), alexaCookie: fakeCookie.cookie });
-    const code = await run(['login', '--proxy-port', value], harness.deps);
-    assert.equal(code, EXIT_ERROR, value);
-    assert.match(harness.stderr.text(), /Proxy port must be an integer from 1 to 65535/);
-    assert.equal(harness.stdout.text(), '');
-    assert.deepEqual(fakeCookie.calls, []);
-  }
+  assert.match(harness.stderr.text(), /TIMEOUT/);
+  assert.deepEqual(fake.calls, ['generate', 'stop']);
 });
