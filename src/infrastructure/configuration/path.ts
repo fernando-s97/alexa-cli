@@ -12,7 +12,8 @@ export function isFullyQualifiedPath(value: string, platform = process.platform)
   // Reject these aliases so a config file cannot be addressed with another lock name.
   return value.slice(3).split(/[\\/]/).every(part => {
     if (part === '' || part === '.' || part === '..') return true;
-    return !/[. ]$/.test(part) && !/[<>:"|?*\x00-\x1f]/.test(part)
+    return !/[. ]$/.test(part) && !/[<>:"|?*]/.test(part)
+      && !Array.from(part).some(character => character.charCodeAt(0) < 32)
       && !/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(part);
   });
 }
