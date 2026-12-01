@@ -57,13 +57,13 @@ test('executable stdio MCP discovers and authenticates against external command 
     assert.equal(missing.structuredContent, undefined);
     const login = await client.callTool({ name: 'login' });
     assert.notEqual(login.isError, true);
-    const attempt = login.structuredContent?.result as { id: string };
-    assert.ok(attempt.id);
+    const attempt = (login.structuredContent as { result?: { id: string } } | undefined)?.result;
+    assert.ok(attempt?.id);
     let ready = false;
     const deadline = Date.now() + 30000;
     while (Date.now() < deadline) {
       const status = await client.callTool({ name: 'get_auth_status', arguments: { attemptId: attempt.id } });
-      const state = (status.structuredContent?.result as { state?: string } | undefined)?.state;
+      const state = (status.structuredContent as { result?: { state?: string } } | undefined)?.result?.state;
       if (state === 'ready') { ready = true; break; }
       if (state === 'failed' || state === 'cancelled' || state === 'expired') break;
       await new Promise(resolve => setTimeout(resolve, 100));
