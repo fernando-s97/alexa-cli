@@ -26,3 +26,8 @@ The annotated tags are unsigned in GitHub metadata; the repository manifests mat
 ## Implemented source-equivalence result
 
 [CI run 46457983888](https://github.com/fernando-s97/alexa-cli/actions/runs/46457983888) verified all 12 reviewed installed source blobs (3 alexa-remote2, 2 alexa-cookie2, 7 Commander), 265 registry signatures, 50 attestations and 265 CycloneDX components; npm audit reported zero vulnerabilities. These results are specific to the exact lockfile and run date. The remaining upstream and transitive code were not exhaustively audited.
+
+
+## V1 security follow-up (2026-12-01)
+
+The WP4 audit flagged CVE-2026-137199 / [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m), Windows command injection in cross-spawn before 7.1.0 on the 7.x line. Both the pinned MCP SDK and ESLint depend transitively on it. Update the lockfile entry and pin the override to 7.1.0; dependency ranges and engines remain unchanged. Registry integrity, tarball URL, dependency ranges, engine and license were obtained with npm view in [CI 46639597464](https://github.com/fernando-s97/alexa-cli/actions/runs/46639597464) because local npm registry DNS was unavailable. The temporary metadata inspection step was removed. Full clean-install, signature, audit and compatibility gates must pass on the updated commit before acceptance.

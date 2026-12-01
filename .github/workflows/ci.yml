@@ -25,8 +25,6 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - name: Inspect security patch registry metadata (temporary)
-        run: npm view cross-spawn@7.1.0 version dist.integrity dist.tarball dependencies engines license --json
       - name: Audit committed dependencies
         run: |
           npm ls picomatch
