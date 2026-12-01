@@ -1,0 +1,47 @@
+# Temporary WP6 evidence workflow. Remove before merging the baseline PR.
+name: WP6 runtime investigation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/wp6-runtime-spike.yml'
+permissions:
+  contents: read
+jobs:
+  runtime:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'issue-26/wp6-readiness-baseline'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, node: '22.13.0' }
+          - { os: ubuntu-latest, node: '22.23.5' }
+          - { os: macos-latest, node: '22.23.5' }
+          - { os: windows-latest, node: '22.23.5' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      npm_config_engine_strict: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Record environment
+        run: |
+          node --version
+          npm --version
+          git rev-parse HEAD
+          node -p "process.platform + ' ' + process.arch"
+      - name: Install committed dependency graph
+        run: npm ci --ignore-scripts
+      - run: node scripts/verify-upstream.mjs
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Run tests except superseded exact-runtime policy guard
+        # This guard requires Node 24.22.3 by design; all other tests must run.
+        # No source or lockfile modification, no Amazon credentials, no publication.
+        run: node --test --test-skip-pattern="^one exact Node runtime is shared by local development, npm and all CI jobs$" dist/test/*.test.js
