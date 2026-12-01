@@ -7,7 +7,14 @@ export function isFullyQualifiedPath(value: string, platform = process.platform)
   if (platform !== 'win32') return path.posix.isAbsolute(value);
   // A root-relative Windows path is not independent of the current drive.
   // Device namespaces and alternate streams are outside the V1 local path contract.
-  return /^[A-Za-z]:[\\/]/.test(value) && !value.slice(2).includes(':');
+  if (!/^[A-Za-z]:[\\/]/.test(value)) return false;
+  // Win32 normalizes trailing spaces/dots and treats DOS device names specially.
+  // Reject these aliases so a config file cannot be addressed with another lock name.
+  return value.slice(3).split(/[\\/]/).every(part => {
+    if (part === '' || part === '.' || part === '..') return true;
+    return !/[. ]$/.test(part) && !/[<>:"|?*\x00-\x1f]/.test(part)
+      && !/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(part);
+  });
 }
 
 interface PathOptions {
