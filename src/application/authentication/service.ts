@@ -46,6 +46,19 @@ function cancellation(attempt: Attempt): void {
   attempt.controller.signal.throwIfAborted();
 }
 
+function waitForRegistration(browser: BrowserAttempt, signal: AbortSignal): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    const finish = () => signal.removeEventListener('abort', abort);
+    signal.addEventListener('abort', abort, { once: true });
+    void browser.registration.then(
+      value => { finish(); resolve(value); },
+      error => { finish(); reject(error); },
+    );
+    if (signal.aborted) { finish(); abort(); }
+  });
+}
+
 async function persisted(store: CredentialStore, signal?: AbortSignal): Promise<Persisted> {
   try { return await store.read(signal); }
   catch (err) {
@@ -67,6 +80,7 @@ export class RegistrationAuthority {
     const snapshot = await requireConfiguration(this.repository);
     signal?.throwIfAborted();
     const current = await this.store(snapshot.configuration).read(signal);
+    signal?.throwIfAborted();
     if (current.state === 'missing') throw failure('CREDENTIAL_MISSING', 'Credential registration is missing; login is required');
     return { snapshot, registration: current.registration };
   }
@@ -153,9 +167,10 @@ export class AuthenticationService {
   }
 
   private async complete(attempt: Attempt, current: ConfigurationSnapshot, baseline: Persisted): Promise<void> {
+    let verified = false;
     try {
       if (!attempt.browser) throw failure('INTERNAL_ERROR', 'Browser login is unavailable');
-      const received = await attempt.browser.registration;
+      const received = await waitForRegistration(attempt.browser, attempt.controller.signal);
       cancellation(attempt);
       attempt.state = 'verifying';
       let candidate: RegistrationRecord;
@@ -188,15 +203,18 @@ export class AuthenticationService {
         }
         // An acknowledgement or matching readback alone is not an authenticated session.
         await this.verify(snapshot.configuration, stored.registration, new AbortController().signal);
-        attempt.state = 'ready';
+        verified = true;
       });
     } catch (err) { this.fail(attempt, err); }
-    finally { await this.finish(attempt); }
+    finally { await this.finish(attempt, verified); }
   }
 
-  private async finish(attempt: Attempt): Promise<void> {
+  private async finish(attempt: Attempt, verified = false): Promise<void> {
     if (attempt.timer) clearTimeout(attempt.timer);
-    try { await attempt.browser?.close(); }
+    try {
+      await attempt.browser?.close();
+      if (verified) attempt.state = 'ready';
+    }
     catch {
       this.cleanupFailed = true;
       attempt.state = 'failed';
