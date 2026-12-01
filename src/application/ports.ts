@@ -9,6 +9,7 @@ export interface CredentialProvider {
 export interface SessionManager<S> {
   acquire(): Promise<S>;
   invalidate(session: Promise<S>): void;
+  release?(session: Promise<S>): void;
   knownSecrets(): readonly string[];
 }
 

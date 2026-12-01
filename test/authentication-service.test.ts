@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { AuthenticationService, RegistrationAuthority, type BrowserLogin, type LoginStatus } from '../src/application/authentication/service';
+import type { Configuration, ConfigurationRepository, ConfigurationSnapshot } from '../src/application/configuration/contract';
+import type { RegistrationRecord } from '../src/application/credentials/registration';
+import type { CredentialStore } from '../src/application/credentials/store';
+import { OperationError } from '../src/shared/errors';
+
+const config: Configuration = {
+  schemaVersion: 1, amazon: { region: 'amazon.com.br', language: 'pt-BR' },
+  authentication: { timeoutSeconds: 30 },
+  credentialStore: { read: { command: '/fixture', args: [], inheritEnv: [] }, write: { command: '/fixture', args: [], inheritEnv: [] } },
+};
+const old = { localCookie: 'session-id=SYNTHETIC-OLD; csrf=fixture', csrf: 'fixture' };
+const candidate = { localCookie: 'session-id=SYNTHETIC-NEW; csrf=fixture', csrf: 'fixture' };
+const other = { localCookie: 'session-id=SYNTHETIC-OTHER; csrf=fixture', csrf: 'fixture' };
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+function fixture(initial: RegistrationRecord | undefined = old) {
+  let current: ConfigurationSnapshot | undefined = { configuration: config, revision: 'r1' };
+  let stored: RegistrationRecord | undefined = initial;
+  let writes = 0, reads = 0, closes = 0, verifies = 0, busy = false;
+  let mode: 'acknowledged' | 'uncertain' | 'mismatch' | 'unavailable' = 'acknowledged';
+  let pause: Promise<void> | undefined;
+  let verifyPause: Promise<void> | undefined;
+  let failVerification = false;
+  let registration = deferred<unknown>();
+  const repository: ConfigurationRepository = {
+    location: '/fixture/config.json',
+    async read() { return current; },
+    async create(configuration) { current = { configuration, revision: 'r1' }; return current; },
+    async replace(revision, configuration) {
+      if (busy || current?.revision !== revision) throw new OperationError('conflict', 'CONFIGURATION_CONFLICT');
+      current = { configuration, revision: 'r2' }; return current;
+    },
+    async withCurrent(revision, action) {
+      if (busy || current?.revision !== revision) throw new OperationError('conflict', 'CONFIGURATION_CONFLICT');
+      busy = true;
+      try { return await action(current); } finally { busy = false; }
+    },
+  };
+  const store: CredentialStore = {
+    async read() { reads++; return stored ? { state: 'present', registration: stored } : { state: 'missing' }; },
+    async write(value) {
+      writes++;
+      if (pause) await pause;
+      if (mode === 'unavailable') throw new OperationError('unavailable', 'CREDENTIAL_STORE_UNAVAILABLE');
+      stored = mode === 'mismatch' ? other : value;
+      return { state: mode === 'uncertain' || mode === 'mismatch' ? 'uncertain' : 'acknowledged' };
+    },
+  };
+  const browser: BrowserLogin = {
+    async begin() {
+      const callback = registration;
+      return { url: 'http://127.0.0.1:8080/', registration: callback.promise,
+        async close() { closes++; } };
+    },
+  };
+  const authority = new RegistrationAuthority(repository, () => store);
+  const service = new AuthenticationService(authority, browser, async (_config, _registration, signal) => {
+    verifies++;
+    if (verifyPause) await verifyPause;
+    signal.throwIfAborted();
+    if (failVerification) throw new OperationError('synthetic', 'AUTH_EXPIRED');
+  });
+  return { repository, authority, service, browser, store,
+    counts: () => ({ writes, reads, closes, verifies }),
+    value: () => stored,
+    setValue: (value: RegistrationRecord | undefined) => { stored = value; },
+    setMode: (value: typeof mode) => { mode = value; },
+    setPause: (value: Promise<void>) => { pause = value; },
+    setVerifyPause: (value: Promise<void>) => { verifyPause = value; },
+    failVerify: () => { failVerification = true; },
+    removeConfig: () => { current = undefined; },
+    expireQuickly: () => { current = { configuration: { ...config, authentication: { timeoutSeconds: 0.01 } }, revision: 'r1' }; },
+    callback: (value: unknown) => registration.resolve(value),
+    resetBrowser: () => { registration = deferred<unknown>(); },
+  };
+}
+
+async function until(action: () => boolean): Promise<void> {
+  const end = Date.now() + 3000;
+  while (!action()) {
+    if (Date.now() >= end) assert.fail('timed out waiting for test state');
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+}
+
+async function terminal(service: AuthenticationService, id: string): Promise<LoginStatus> {
+  await until(() => ['ready', 'failed', 'cancelled', 'expired'].includes(service.getStatus(id)?.state ?? ''));
+  return service.getStatus(id)!;
+}
+
+test('explicit login returns private URL, verifies, persists once, reads back and closes', async () => {
+  const f = fixture();
+  const start = await f.service.start();
+  assert.equal(start.state, 'pending');
+  assert.equal(start.url, 'http://127.0.0.1:8080/');
+  assert.equal(f.counts().writes, 0);
+  await assert.rejects(f.service.start(), { code: 'LOGIN_IN_PROGRESS' });
+  f.callback(candidate);
+  const result = await terminal(f.service, start.id);
+  assert.equal(result.state, 'ready');
+  assert.equal(result.url, undefined);
+  assert.deepEqual(f.value(), candidate);
+  assert.deepEqual(f.counts(), { reads: 3, writes: 1, verifies: 2, closes: 1 });
+  assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC|csrf/);
+});
+
+test('uncertain write can become ready only after matching readback and session verification', async () => {
+  const f = fixture();
+  f.setMode('uncertain');
+  const a = await f.service.start();
+  f.callback(candidate);
+  assert.equal((await terminal(f.service, a.id)).state, 'ready');
+  assert.equal(f.counts().writes, 1);
+  assert.equal(f.counts().verifies, 2);
+  const g = fixture();
+  g.setMode('mismatch');
+  const b = await g.service.start();
+  g.callback(candidate);
+  assert.deepEqual((await terminal(g.service, b.id)).error, 'WRITE_UNCERTAIN');
+  assert.equal(g.counts().writes, 1);
+  assert.equal(g.counts().verifies, 1);
+});
+
+test('a changed config or competing persisted registration rejects a stale login before write', async () => {
+  const f = fixture();
+  const a = await f.service.start();
+  await f.repository.replace('r1', config);
+  f.callback(candidate);
+  assert.equal((await terminal(f.service, a.id)).error, 'CONFIGURATION_CONFLICT');
+  assert.equal(f.counts().writes, 0);
+  const g = fixture();
+  const b = await g.service.start();
+  g.setValue(other);
+  g.callback(candidate);
+  assert.equal((await terminal(g.service, b.id)).error, 'CONFIGURATION_CONFLICT');
+  assert.equal(g.counts().writes, 0);
+});
+
+test('cancellation and expiration prevent late callback writes and close the owned browser', async () => {
+  const f = fixture();
+  const a = await f.service.start();
+  assert.equal(f.service.cancel(a.id).state, 'cancelled');
+  f.callback(candidate);
+  await until(() => f.counts().closes === 1);
+  assert.equal(f.counts().writes, 0);
+  const g = fixture();
+  g.expireQuickly();
+  const b = await g.service.start();
+  assert.equal((await terminal(g.service, b.id)).state, 'expired');
+  g.callback(candidate);
+  await until(() => g.counts().closes === 1);
+  assert.equal(g.counts().writes, 0);
+});
+
+test('cancel after dispatch does not pretend rollback or release the resource reservation', async () => {
+  const f = fixture();
+  const release = deferred<void>();
+  f.setPause(release.promise);
+  const a = await f.service.start();
+  f.callback(candidate);
+  await until(() => f.counts().writes === 1);
+  try {
+    assert.equal(f.service.cancel(a.id).state, 'persisting');
+    await assert.rejects(f.repository.replace('r1', config), { code: 'CONFIGURATION_CONFLICT' });
+  } finally { release.resolve(); }
+  assert.equal((await terminal(f.service, a.id)).state, 'ready');
+  assert.equal(f.counts().writes, 1);
+});
+
+test('credential authority reads the current store at every boundary, not an in-memory credential cache', async () => {
+  const f = fixture();
+  assert.deepEqual((await f.authority.read()).registration, old);
+  f.setValue(other);
+  assert.deepEqual((await f.authority.read()).registration, other);
+  f.setValue(undefined);
+  await assert.rejects(f.authority.read(), { code: 'CREDENTIAL_MISSING' });
+  f.removeConfig();
+  await assert.rejects(f.authority.read(), { code: 'CONFIGURATION_REQUIRED' });
+  assert.equal(f.counts().reads, 3);
+});
+
+test('candidate verification and predispatch store failure do not report connected', async () => {
+  const f = fixture();
+  f.failVerify();
+  const a = await f.service.start();
+  f.callback(candidate);
+  assert.equal((await terminal(f.service, a.id)).error, 'AUTH_EXPIRED');
+  assert.equal(f.counts().writes, 0);
+  const g = fixture();
+  g.setMode('unavailable');
+  const b = await g.service.start();
+  g.callback(candidate);
+  assert.equal((await terminal(g.service, b.id)).error, 'CREDENTIAL_STORE_UNAVAILABLE');
+  assert.equal(g.counts().writes, 1);
+});
