@@ -37,6 +37,8 @@ interface Attempt {
   controller: AbortController;
   timer?: ReturnType<typeof setTimeout>;
   running: boolean;
+  done: Promise<void>;
+  finishDone: () => void;
   dispatched: boolean;
   browser?: BrowserAttempt;
 }
@@ -120,7 +122,9 @@ export class AuthenticationService {
   async start(): Promise<LoginStatus> {
     if (this.cleanupFailed) throw failure('UPSTREAM_ERROR', 'Previous browser proxy cleanup failed; restart the process');
     if (this.active?.running) throw failure('LOGIN_IN_PROGRESS', 'Login is already in progress');
-    const attempt: Attempt = { id: randomUUID(), state: 'starting', running: true,
+    let finishDone!: () => void;
+    const done = new Promise<void>(resolve => { finishDone = resolve; });
+    const attempt: Attempt = { id: randomUUID(), state: 'starting', running: true, done, finishDone,
       dispatched: false, controller: new AbortController() };
     this.active = attempt;
     try {
@@ -144,6 +148,20 @@ export class AuthenticationService {
       await this.finish(attempt);
       return status(attempt);
     }
+  }
+
+  async wait(id: string): Promise<LoginStatus> {
+    const attempt = this.active;
+    if (!attempt || attempt.id !== id) throw failure('INVALID_INPUT', 'Unknown login attempt');
+    await attempt.done;
+    return status(attempt);
+  }
+
+  async shutdown(): Promise<void> {
+    const attempt = this.active;
+    if (!attempt) return;
+    this.abort(attempt, 'cancelled');
+    await attempt.done;
   }
 
   cancel(id: string): LoginStatus {
@@ -223,6 +241,7 @@ export class AuthenticationService {
       attempt.running = false;
       attempt.browser = undefined;
       attempt.url = undefined;
+      attempt.finishDone();
     }
   }
 }

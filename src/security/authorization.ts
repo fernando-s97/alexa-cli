@@ -1,5 +1,6 @@
 /** Explicit capabilities; extending this set is a policy review, not discovery. */
 export const PERMISSIONS = [
+  'config:read', 'config:write', 'auth:login', 'auth:status', 'auth:cancel',
   'session:read',
   'devices:read',
   'devices:write',

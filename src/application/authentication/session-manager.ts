@@ -14,12 +14,14 @@ type Entry<S> = {
   controller: AbortController;
   secrets: readonly string[];
   refs: number;
+  ready: boolean;
   retired: boolean;
 };
 
 export interface AuthoritativeSessionManager<S> extends SessionManager<S> {
   release(acquisition: Promise<S>): void;
   shutdown(): void;
+  status(source: Source): 'ready' | 'initializing' | 'not_initialized';
 }
 
 const stale = () => new OperationError('Configuration or credentials changed during session acquisition; retry the operation', 'CONFIGURATION_CONFLICT');
@@ -54,12 +56,12 @@ export function createAuthoritativeSessionManager<S>(
   const create = (source: Source): Entry<S> => {
     const controller = new AbortController();
     const entry: Entry<S> = {
-      source, controller, refs: 0, retired: false,
+      source, controller, refs: 0, ready: false, retired: false,
       secrets: collectSecrets(source.registration, JSON.stringify(source.registration)),
       promise: Promise.resolve().then(() => open(source, controller.signal)),
     };
     entries.add(entry);
-    void entry.promise.catch(() => retire(entry));
+    void entry.promise.then(() => { entry.ready = true; }, () => retire(entry));
     return entry;
   };
   return {
@@ -106,6 +108,10 @@ export function createAuthoritativeSessionManager<S>(
     },
     knownSecrets() {
       return [...new Set([...entries].flatMap(entry => entry.secrets))].sort((a, b) => b.length - a.length);
+    },
+    status(source) {
+      if (!current || !equal(current.source, source) || current.retired) return 'not_initialized';
+      return current.ready ? 'ready' : 'initializing';
     },
     shutdown() {
       closed = true;

@@ -55,6 +55,10 @@ export function createExecutor<S>({ transport, policy = defaultPolicy, sessions,
           return { ok: false, kind: 'authentication', code: 'AUTH_EXPIRED', message: 'Authentication expired or invalid' };
         }
         const code = err instanceof OperationError ? err.code : active ? 'UPSTREAM_ERROR' : 'INTERNAL_ERROR';
+        if (code === 'CREDENTIAL_MISSING' || code === 'CREDENTIAL_INVALID') {
+          return { ok: false, kind: 'authentication', code, message: code === 'CREDENTIAL_MISSING'
+            ? 'Credential registration is missing; login is required' : 'Credential registration is invalid; login is required' };
+        }
         let detail: string;
         if (err && typeof err === 'object' && !(err instanceof Error)) {
           try {
@@ -64,6 +68,8 @@ export function createExecutor<S>({ transport, policy = defaultPolicy, sessions,
           }
         } else detail = errorText(err);
         return { ok: false, kind: 'operation', code, message: redact(detail, sessions.knownSecrets()) };
+      } finally {
+        if (active) sessions.release?.(active);
       }
     },
   };
