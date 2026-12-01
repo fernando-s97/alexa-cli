@@ -11,7 +11,7 @@ import { installNetworkGuard, registration } from './helpers';
 const COMMS_ID = 'comms-123';
 const ALEXA_API_HOST = 'api.amazonalexa.com';
 
-test('createNotification reaches alerts and getConversations uses commsId', async () => {
+void test('createNotification reaches alerts and getConversations uses commsId', async () => {
   const restoreGuard = installNetworkGuard();
   const seen: { host?: string; path?: string }[] = [];
   https.request = ((options: https.RequestOptions, callback?: (res: IncomingMessage) => void) => {
@@ -84,7 +84,7 @@ function invoke(alexa: AlexaSession, name: string, args: unknown[]): Promise<unk
   });
 }
 
-test('pinned upstream transport does not retry failed mutations or accept arbitrary hosts', async () => {
+void test('pinned upstream transport does not retry failed mutations or accept arbitrary hosts', async () => {
   const restore = installNetworkGuard();
   let mutationRequests = 0;
   let unexpectedRequests = 0;

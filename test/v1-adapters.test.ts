@@ -79,7 +79,7 @@ async function until(action: () => boolean): Promise<void> {
   }
 }
 
-test('V1 MCP discovery has no configuration or network effects and denies before effects', async () => {
+void test('V1 MCP discovery has no configuration or network effects and denies before effects', async () => {
   const f = fixture(), harness = createHarness({ env: {} });
   const connection = await connect(harness, { ...f.options, policy: { allows: p => p !== 'config:write' && p !== 'devices:delete' } });
   try {
@@ -106,7 +106,7 @@ test('V1 MCP discovery has no configuration or network effects and denies before
   } finally { await connection.close(); }
 });
 
-test('V1 MCP setup and explicit browser login unlock existing catalog without restart', async () => {
+void test('V1 MCP setup and explicit browser login unlock existing catalog without restart', async () => {
   const f = fixture(), harness = createHarness({ env: {} });
   const { client, close } = await connect(harness, f.options);
   try {
@@ -141,7 +141,7 @@ test('V1 MCP setup and explicit browser login unlock existing catalog without re
   } finally { await close(); }
 });
 
-test('V1 CLI setup reads stdin, login waits for verified persistence and operations reuse the authority', async () => {
+void test('V1 CLI setup reads stdin, login waits for verified persistence and operations reuse the authority', async () => {
   const f = fixture();
   const setup = createHarness({ env: {} });
   assert.equal(await run(['setup'], setup.deps, f.options, Readable.from([JSON.stringify(configuration)])), 0);
@@ -162,7 +162,7 @@ test('V1 CLI setup reads stdin, login waits for verified persistence and operati
   assert.deepEqual(JSON.parse(operation.stdout.text()), { method: 'getDevices' });
 });
 
-test('V1 MCP rereads registration per operation, reopens on rotation and reports strict error result', async () => {
+void test('V1 MCP rereads registration per operation, reopens on rotation and reports strict error result', async () => {
   const f = fixture();
   await f.seed();
   const harness = createHarness({ env: {} });

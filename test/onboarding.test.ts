@@ -10,7 +10,7 @@ import { ROOT, REFRESH_SENTINEL, COOKIE_SENTINEL, provisionFixture } from './hel
 const entry = path.join(ROOT, 'bin/alexa-cli.js');
 const preload = path.join(ROOT, 'dist/test/onboarding-preload.js');
 
-test('executable setup, browser callback and read-only CLI operation use external commands', { timeout: 120000 }, () => {
+void test('executable setup, browser callback and read-only CLI operation use external commands', { timeout: 120000 }, () => {
   const fixture = provisionFixture(false, false);
   const call = (args: string[], input?: string, fail = false) => spawnSync(process.execPath,
     ['-r', preload, entry, '--config', fixture.location, ...args],
@@ -37,7 +37,7 @@ test('executable setup, browser callback and read-only CLI operation use externa
   } finally { fixture.cleanup(); }
 });
 
-test('executable stdio MCP discovers and authenticates against external command fixture', { timeout: 120000 }, async () => {
+void test('executable stdio MCP discovers and authenticates against external command fixture', { timeout: 120000 }, async () => {
   const fixture = provisionFixture(true, false);
   const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
   const transport = new StdioClientTransport({
@@ -76,7 +76,7 @@ test('executable stdio MCP discovers and authenticates against external command 
   } finally { await client.close(); fixture.cleanup(); }
 });
 
-test('independent CLI and running MCP share authoritative configuration and external credentials', { timeout: 120000 }, async () => {
+void test('independent CLI and running MCP share authoritative configuration and external credentials', { timeout: 120000 }, async () => {
   const fixture = provisionFixture(true, false);
   const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
   // A former registration ingress must not silently bypass the configured store.

@@ -8,7 +8,7 @@ import { installNetworkGuard, ROOT } from './helpers';
 
 installNetworkGuard();
 
-test('pins exact dependency versions and commits the lockfile', () => {
+void test('pins exact dependency versions and commits the lockfile', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as {
     dependencies: Record<string, string>;
     devDependencies: Record<string, string>;
@@ -18,7 +18,11 @@ test('pins exact dependency versions and commits the lockfile', () => {
     for (const [name, version] of Object.entries(section)) {
       assert.equal(version.includes('^'), false, name);
       assert.equal(version.includes('~'), false, name);
-      assert.match(version, /^\d+\.\d+\.\d+/, name);
+      if (name === 'typescript-native') {
+        assert.match(version, /^npm:typescript@\d+\.\d+\.\d+$/, name);
+      } else {
+        assert.match(version, /^\d+\.\d+\.\d+/, name);
+      }
     }
   }
   assert.match(pkg.devDependencies['@types/node'], /^24\./, 'Node typings must match the supported runtime major');
@@ -41,14 +45,33 @@ test('pins exact dependency versions and commits the lockfile', () => {
   assert.doesNotMatch(lock, /cookie-0\.6\.0\.tgz/);
 });
 
-test('the cookie override still parses cookie headers', () => {
+void test('native TypeScript 7 performs build and typecheck while lint retains the supported TypeScript 6 API', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as {
+    scripts: Record<string, string>;
+    devDependencies: Record<string, string>;
+  };
+  const compiler = 'node node_modules/typescript-native/bin/tsc';
+  assert.equal(pkg.scripts.build, compiler + ' -p tsconfig.json');
+  assert.equal(pkg.scripts.typecheck, pkg.scripts.build + ' --noEmit');
+  assert.equal(pkg.scripts.watch, pkg.scripts.build + ' --watch');
+  const version = spawnSync(process.execPath, [path.join(ROOT, 'node_modules/typescript-native/bin/tsc'), '--version'], {
+    encoding: 'utf8',
+    timeout: 20000,
+  });
+  assert.equal(version.status, 0, version.stderr);
+  assert.equal(version.stdout.trim(), 'Version ' + pkg.devDependencies['typescript-native'].replace('npm:typescript@', ''));
+  const lintCompiler = createRequire(path.join(ROOT, 'package.json'))('typescript') as { version: string };
+  assert.equal(lintCompiler.version, pkg.devDependencies.typescript);
+});
+
+void test('the cookie override still parses cookie headers', () => {
   const cookie = createRequire(__filename)('cookie') as { parse: (header: string) => Record<string, string> };
   const parsed = cookie.parse('session-id=abc; csrf=def');
   assert.equal(parsed['session-id'], 'abc');
   assert.equal(parsed.csrf, 'def');
 });
 
-test('documents install, login, examples, and exit codes', () => {
+void test('documents install, login, examples, and exit codes', () => {
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   assert.match(readme, /npm ci --ignore-scripts/);
   assert.match(readme, /external credential store/i);
@@ -69,7 +92,7 @@ test('documents install, login, examples, and exit codes', () => {
   assert.match(readme, /\|\s*1\s*\|\s*Any other error/);
 });
 
-test('CI runs lint, typecheck, and tests with npm ci --ignore-scripts', () => {
+void test('CI runs lint, typecheck, and tests with npm ci --ignore-scripts', () => {
   const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
   assert.match(workflow, /pull_request:/);
   assert.match(workflow, /permissions:\s*\n\s*contents:\s*read/);
@@ -82,7 +105,7 @@ test('CI runs lint, typecheck, and tests with npm ci --ignore-scripts', () => {
   assert.match(workflow, /npm test/);
 });
 
-test('Dependabot upgrades alexa-remote2 and alexa-cookie2 in separate pull requests', () => {
+void test('Dependabot upgrades alexa-remote2 and alexa-cookie2 in separate pull requests', () => {
   const config = fs.readFileSync(path.join(ROOT, '.github/dependabot.yml'), 'utf8');
   assert.match(config, /package-ecosystem:\s*npm/);
   const remote = config.indexOf('alexa-remote2:');
@@ -98,7 +121,7 @@ test('Dependabot upgrades alexa-remote2 and alexa-cookie2 in separate pull reque
   assert.match(config, /dependency-name: "@types\/node"[\s\S]*">=25\.0\.0"/);
 });
 
-test('source does not couple to a secret manager or persist secrets locally', () => {
+void test('source does not couple to a secret manager or persist secrets locally', () => {
   const files = sourceFiles(path.join(ROOT, 'src'));
   const source = files.map(name => fs.readFileSync(name, 'utf8')).join('\n');
   assert.doesNotMatch(source, /bitwarden|@bitwarden|keytar|aws-sdk|@aws-sdk|secret-manager|1password/i);
@@ -110,7 +133,7 @@ test('source does not couple to a secret manager or persist secrets locally', ()
   assert.match(source, /StdioServerTransport/);
 });
 
-test('the executable help text does not touch the network', () => {
+void test('the executable help text does not touch the network', () => {
   const env = { ...process.env };
   delete env.ALEXA_CONFIG_PATH;
   const result = spawnSync(process.execPath, [path.join(ROOT, 'bin/alexa-cli.js'), '--help'], {
@@ -132,7 +155,7 @@ function sourceFiles(directory: string): string[] {
   });
 }
 
-test('application and security layers do not depend on transport or infrastructure', () => {
+void test('application and security layers do not depend on transport or infrastructure', () => {
   for (const layer of ['application', 'security', 'shared']) {
     for (const file of sourceFiles(path.join(ROOT, 'src', layer))) {
       const source = fs.readFileSync(file, 'utf8');
@@ -142,14 +165,14 @@ test('application and security layers do not depend on transport or infrastructu
   }
 });
 
-test('inbound adapters do not import the concrete Alexa invocation or session implementation', () => {
+void test('inbound adapters do not import the concrete Alexa invocation or session implementation', () => {
   for (const file of sourceFiles(path.join(ROOT, 'src', 'adapters'))) {
     const source = fs.readFileSync(file, 'utf8');
     assert.doesNotMatch(source, /from\s+['"][^'"]*(?:alexa-remote2|alexa-cookie2|infrastructure\/alexa\/(?:gateway|session-manager|session|invoke))['"]/, file);
   }
 });
 
-test('generated command reference is synchronized with the registry', () => {
+void test('generated command reference is synchronized with the registry', () => {
   const generated = spawnSync(process.execPath, [path.join(ROOT, 'scripts/command-reference.mjs')], {
     cwd: ROOT,
     encoding: 'utf8',
@@ -161,7 +184,7 @@ test('generated command reference is synchronized with the registry', () => {
   assert.equal(normalizeEol(generated.stdout), normalizeEol(fs.readFileSync(path.join(ROOT, 'docs/commands.md'), 'utf8')));
 });
 
-test('one exact Node runtime is shared by local development, npm and all CI jobs', () => {
+void test('one exact Node runtime is shared by local development, npm and all CI jobs', () => {
   const version = fs.readFileSync(path.join(ROOT, '.nvmrc'), 'utf8').trim();
   assert.match(version, /^\d+\.\d+\.\d+$/);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { engines: { node: string } };
@@ -178,7 +201,7 @@ test('one exact Node runtime is shared by local development, npm and all CI jobs
   assert.doesNotMatch(ci, /node-version:/);
 });
 
-test('V1 source has no legacy credential ingress or raw export adapter', () => {
+void test('V1 source has no legacy credential ingress or raw export adapter', () => {
   const files = sourceFiles(path.join(ROOT, 'src'));
   for (const file of files) {
     const source = fs.readFileSync(file, 'utf8');

@@ -15,7 +15,7 @@ import {
 
 installNetworkGuard();
 
-test('does not write credential files or leak registration', async () => {
+void test('does not write credential files or leak registration', async () => {
   const tracked = await trackWrites(async () => {
     const success = createHarness();
     success.fake.handlers.set('getDevices', (_args, callback) => {
@@ -71,7 +71,7 @@ test('does not write credential files or leak registration', async () => {
   assert.equal(calls.includes('stop'), true);
 });
 
-test('ordinary result sanitization preserves valid JSON and masks unknown credential fields', async () => {
+void test('ordinary result sanitization preserves valid JSON and masks unknown credential fields', async () => {
   const harness = createHarness({ registration: registration({ refreshToken: 'quote"and\\slash-secret' }) });
   harness.fake.handlers.set('getDevices', (_args, callback) => callback?.(null, {
     nested: { refreshToken: 'unknown-new-token', note: 'quote"and\\slash-secret' },

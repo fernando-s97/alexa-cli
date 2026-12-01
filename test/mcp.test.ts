@@ -11,7 +11,7 @@ import { REFRESH_SENTINEL, createHarness, installNetworkGuard, fixtureOptions, t
 
 installNetworkGuard();
 
-test('MCP tools match the CLI commands and reject invalid parameters', async () => {
+void test('MCP tools match the CLI commands and reject invalid parameters', async () => {
   const harness = createHarness();
   const { client, close } = await connect(harness.deps);
   try {
@@ -46,7 +46,7 @@ test('MCP tools match the CLI commands and reject invalid parameters', async () 
   }
 });
 
-test('the MCP server builds the session once and reuses it', async () => {
+void test('the MCP server builds the session once and reuses it', async () => {
   const harness = createHarness();
   let created = 0;
   const deps: Dependencies = {
@@ -71,7 +71,7 @@ test('the MCP server builds the session once and reuses it', async () => {
   }
 });
 
-test('an expired registration returns a login error and the server stays up', async () => {
+void test('an expired registration returns a login error and the server stays up', async () => {
   const harness = createHarness();
   harness.fake.handlers.set('getEndpoints', (_args, callback) => {
     callback?.(new Error('401 Unauthorized'));
@@ -91,7 +91,7 @@ test('an expired registration returns a login error and the server stays up', as
   }
 });
 
-test('overlapping stdio tool calls keep every response on stdout', async () => {
+void test('overlapping stdio tool calls keep every response on stdout', async () => {
   const { spawn } = await import('child_process');
   const path = await import('path');
   const { ROOT, provisionFixture } = await import('./helpers.js');
@@ -213,7 +213,7 @@ function textOf(result: unknown): string {
     .join('');
 }
 
-test('MCP policy denies a classified operation at invocation before session bootstrap', async () => {
+void test('MCP policy denies a classified operation at invocation before session bootstrap', async () => {
   const harness = createHarness();
   const policy: AuthorizationPolicy = {
     allows: (permission) => permission !== 'devices:delete',
@@ -233,7 +233,7 @@ test('MCP policy denies a classified operation at invocation before session boot
   }
 });
 
-test('MCP publishes output schema and conservative effects and returns structured result', async () => {
+void test('MCP publishes output schema and conservative effects and returns structured result', async () => {
   const harness = createHarness();
   const { client, close } = await connect(harness.deps);
   try {
@@ -253,7 +253,7 @@ test('MCP publishes output schema and conservative effects and returns structure
   }
 });
 
-test('every declared MCP operation executes with its canonical sample input and matches the CLI fixture', async () => {
+void test('every declared MCP operation executes with its canonical sample input and matches the CLI fixture', async () => {
   const { runFixture: run } = await import('./helpers.js');
   const harness = createHarness();
   const { client, close } = await connect(harness.deps);

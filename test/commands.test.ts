@@ -58,7 +58,7 @@ function userArgs(args: unknown[]): unknown[] {
   return args.filter((arg) => typeof arg !== 'function');
 }
 
-test('invokes each library method with the same parameter names', async () => {
+void test('invokes each library method with the same parameter names', async () => {
   for (const command of COMMANDS) {
     const harness = createHarness();
     const argv = [command.name];
@@ -78,7 +78,7 @@ test('invokes each library method with the same parameter names', async () => {
   }
 });
 
-test('covers speak, textCommand, routines, lists, volume, and do not disturb', async () => {
+void test('covers speak, textCommand, routines, lists, volume, and do not disturb', async () => {
   const speak = createHarness();
   assert.equal(
     await run(
@@ -156,7 +156,7 @@ test('covers speak, textCommand, routines, lists, volume, and do not disturb', a
   ]);
 });
 
-test('value coercion keeps numbers booleans and null, and str: forces a string', async () => {
+void test('value coercion keeps numbers booleans and null, and str: forces a string', async () => {
   const cases: { raw: string; expected: unknown }[] = [
     { raw: '20', expected: 20 },
     { raw: 'true', expected: true },
@@ -182,7 +182,7 @@ test('value coercion keeps numbers booleans and null, and str: forces a string',
   }
 });
 
-test('writes JSON to stdout and exits 0', async () => {
+void test('writes JSON to stdout and exits 0', async () => {
   const harness = createHarness();
   const code = await run(['getDevices'], harness.deps);
   assert.equal(code, EXIT_OK);
@@ -190,7 +190,7 @@ test('writes JSON to stdout and exits 0', async () => {
   assert.equal(harness.stderr.text(), '');
 });
 
-test('exits 2 when authentication is expired or invalid', async () => {
+void test('exits 2 when authentication is expired or invalid', async () => {
   const harness = createHarness();
   harness.fake.handlers.set('getDevices', (_args, callback) => {
     callback?.(new Error(`401 Unauthorized ${REFRESH_SENTINEL}`));
@@ -204,7 +204,7 @@ test('exits 2 when authentication is expired or invalid', async () => {
   assert.equal(harness.stderr.text().includes(PRIVATE_KEY_SENTINEL), false);
 });
 
-test('exits 1 on other errors', async () => {
+void test('exits 1 on other errors', async () => {
   const harness = createHarness();
   harness.fake.handlers.set('getMedia', (_args, callback) => {
     callback?.(new Error(`Unknown Device ${REFRESH_SENTINEL}`));
@@ -216,7 +216,7 @@ test('exits 1 on other errors', async () => {
   assert.equal(harness.stderr.text().includes(REFRESH_SENTINEL), false);
 });
 
-test('defaults to amazon.com.br and pt-BR', async () => {
+void test('defaults to amazon.com.br and pt-BR', async () => {
   const harness = createHarness();
   harness.fake.handlers.set('getEndpoints', (_args, callback) => {
     callback?.(null, { websiteApiUrl: 'https://alexa.amazon.com.br' });
@@ -229,7 +229,7 @@ test('defaults to amazon.com.br and pt-BR', async () => {
   assert.equal(harness.fake.session._options.logger, undefined);
 });
 
-test('configured Amazon region and language are authoritative', async () => {
+void test('configured Amazon region and language are authoritative', async () => {
   const harness = createHarness({ configuration: fixtureConfiguration('amazon.co.uk', 'en-GB'),
     registration: registration({ amazonPage: 'amazon.com.mx' }) });
   assert.equal(await run(['getUsersMe'], harness.deps), EXIT_OK);
@@ -241,7 +241,7 @@ test('configured Amazon region and language are authoritative', async () => {
   assert.deepEqual(obsolete.fake.calls, []);
 });
 
-test('does not refresh or rotate credentials', async () => {
+void test('does not refresh or rotate credentials', async () => {
   const harness = createHarness({ registration: registration({ logger: 'must-not-be-used' }) });
   assert.equal(await run(['getDevices'], harness.deps), EXIT_OK);
   const blocked = harness.fake.calls.filter((call) =>
@@ -256,7 +256,7 @@ test('does not refresh or rotate credentials', async () => {
   assert.equal(harness.fake.session._options.cookieRefreshInterval, 0);
 });
 
-test('does not treat incidental 401 text as an auth failure', () => {
+void test('does not treat incidental 401 text as an auth failure', () => {
   assert.equal(isAuthError(new Error('port 4010 closed')), false);
   assert.equal(isAuthError(new Error('401 Unauthorized')), true);
   assert.equal(isAuthError(Object.assign(new Error('nope'), { statusCode: 401 })), true);
@@ -264,7 +264,7 @@ test('does not treat incidental 401 text as an auth failure', () => {
   assert.equal(isAuthError(new Error('no csrf found')), true);
 });
 
-test('getEndpoints 401 exits 2 before other commands run', async () => {
+void test('getEndpoints 401 exits 2 before other commands run', async () => {
   const harness = createHarness();
   harness.fake.handlers.set('getEndpoints', (_args, callback) => {
     callback?.(new Error('401 Unauthorized'));
@@ -276,7 +276,7 @@ test('getEndpoints 401 exits 2 before other commands run', async () => {
   );
 });
 
-test('help and usage do not require a credential or call Amazon', async () => {
+void test('help and usage do not require a credential or call Amazon', async () => {
   const help = createHarness({ env: {} });
   assert.equal(await run(['--help'], help.deps), EXIT_OK);
   assert.match(help.stderr.text(), /getDevices/);
@@ -302,7 +302,7 @@ test('help and usage do not require a credential or call Amazon', async () => {
   assert.equal(invalid.stdout.text(), '');
 });
 
-test('Commander preserves equals syntax, boolean false, globals and JSON by default', async () => {
+void test('Commander preserves equals syntax, boolean false, globals and JSON by default', async () => {
   const harness = createHarness({ configuration: fixtureConfiguration('amazon.com', 'en-US') });
   assert.equal(await run([
     '--json', 'setDoNotDisturb', '--serialOrName=Kitchen', '--enabled=false',
@@ -312,7 +312,7 @@ test('Commander preserves equals syntax, boolean false, globals and JSON by defa
   assert.deepEqual(JSON.parse(harness.stdout.text()), { method: 'setDoNotDisturb' });
 });
 
-test('Commander help, version, invalid flags and pretty output have no unintended side effects', async () => {
+void test('Commander help, version, invalid flags and pretty output have no unintended side effects', async () => {
   const version = createHarness({ env: {} });
   assert.equal(await run(['--version'], version.deps), 0);
   assert.match(version.stdout.text(), /^\d+\.\d+\.\d+\n$/);
@@ -328,20 +328,20 @@ test('Commander help, version, invalid flags and pretty output have no unintende
   assert.equal(pretty.stdout.text(), '{\n  "method": "getDevices"\n}\n');
 });
 
-test('the global output option does not shadow the Alexa clock format parameter', async () => {
+void test('the global output option does not shadow the Alexa clock format parameter', async () => {
   const harness = createHarness();
   assert.equal(await run(['setClockTimeFormatSetting', '--serialOrName', 'Kitchen', '--format', '24h', '--output-format', 'pretty'], harness.deps), 0);
   assert.deepEqual(userArgs(harness.fake.calls.find(call => call.name === 'setClockTimeFormatSetting')?.args ?? []), ['Kitchen', '24h']);
 });
 
-test('missing command displays help without opening a session', async () => {
+void test('missing command displays help without opening a session', async () => {
   const harness = createHarness({ env: {} });
   assert.equal(await run([], harness.deps), 0);
   assert.match(harness.stderr.text(), /getDevices/);
   assert.deepEqual(harness.fake.calls, []);
 });
 
-test('executable suppresses untrusted upstream diagnostics and keeps JSON stdout', async () => {
+void test('executable suppresses untrusted upstream diagnostics and keeps JSON stdout', async () => {
   const { spawnSync } = await import('node:child_process');
   const path = await import('node:path');
   const { ROOT } = await import('./helpers.js');
