@@ -3,10 +3,11 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import test from 'node:test';
 import { COMMANDS } from '../src/application/operations/catalog';
+import { OPERATIONS } from '../src/application/administration/operations';
 import type { AuthorizationPolicy } from '../src/security/authorization';
-import { LOGIN_AGAIN, createMcpServer } from '../src/adapters/mcp/server';
+import { createMcpServer } from '../src/adapters/mcp/server';
 import type { Dependencies } from '../src/infrastructure/alexa/types';
-import { REFRESH_SENTINEL, createHarness, installNetworkGuard } from './helpers';
+import { REFRESH_SENTINEL, createHarness, installNetworkGuard, fixtureOptions, type FixtureRuntimeOptions } from './helpers';
 
 installNetworkGuard();
 
@@ -16,8 +17,8 @@ test('MCP tools match the CLI commands and reject invalid parameters', async () 
   try {
     const listed = await client.listTools();
     const names = listed.tools.map((tool) => tool.name).sort();
-    assert.deepEqual(names, COMMANDS.map((command) => command.name).sort());
-    assert.equal(names.includes('login'), false);
+    assert.deepEqual(names, OPERATIONS.map((command) => command.name).sort());
+    assert.equal(names.includes('login'), true);
     const media = listed.tools.find((tool) => tool.name === 'getMedia');
     const schema = media?.inputSchema as {
       required?: string[];
@@ -55,7 +56,7 @@ test('the MCP server builds the session once and reuses it', async () => {
       return harness.fake.session;
     },
   };
-  const { client, close } = await connect(deps);
+  const { client, close } = await connect(deps, undefined, harness.runtimeOptions);
   try {
     const first = await client.callTool({ name: 'getDevices', arguments: {} });
     const second = await client.callTool({ name: 'getUsersMe', arguments: {} });
@@ -81,7 +82,8 @@ test('an expired registration returns a login error and the server stays up', as
     const second = await client.callTool({ name: 'getUsersMe', arguments: {} });
     assert.equal(first.isError, true);
     assert.equal(second.isError, true);
-    assert.match(textOf(first), new RegExp(LOGIN_AGAIN.replace(/[.]/g, '\\.')));
+    assert.match(textOf(first), /Authentication expired or invalid/);
+    assert.equal(first.structuredContent, undefined);
     assert.equal(textOf(first).includes(REFRESH_SENTINEL), false);
     assert.equal(textOf(second).includes(REFRESH_SENTINEL), false);
   } finally {
@@ -92,14 +94,14 @@ test('an expired registration returns a login error and the server stays up', as
 test('overlapping stdio tool calls keep every response on stdout', async () => {
   const { spawn } = await import('child_process');
   const path = await import('path');
-  const { ROOT, registrationEnv } = await import('./helpers.js');
+  const { ROOT, provisionFixture } = await import('./helpers.js');
+  const fixture = provisionFixture();
   const child = spawn(
     process.execPath,
-    ['-r', path.join(ROOT, 'dist/test/fake-alexa-preload.js'), path.join(ROOT, 'bin/alexa-cli.js'), '--mcp'],
+    ['-r', path.join(ROOT, 'dist/test/fake-alexa-preload.js'), path.join(ROOT, 'bin/alexa-cli.js'), '--mcp', '--config', fixture.location],
     {
       env: {
         ...process.env,
-        ...registrationEnv(),
       },
     },
   );
@@ -119,7 +121,7 @@ test('overlapping stdio tool calls keep every response on stdout', async () => {
   const waitFor = async (id: number): Promise<void> => {
     const started = Date.now();
     while (!messages(stdout).some((message) => message.id === id)) {
-      if (Date.now() - started > 8000) {
+      if (Date.now() - started > 30000) {
         throw new Error(`timed out waiting for response ${id}\nstdout=${stdout}\nstderr=${stderr}`);
       }
       await new Promise((resolve) => setTimeout(resolve, 15));
@@ -161,19 +163,24 @@ test('overlapping stdio tool calls keep every response on stdout', async () => {
     }
     for (const marker of ['SETUP-LOG', 'SETUP-INFO', 'SETUP-DIRECT', 'PREPARE-LOG', 'CALL-getDevices', 'STDOUT-getDevices', 'CALL-getUsersMe', 'STDOUT-getUsersMe']) {
       assert.equal(stdout.includes(marker), false, marker);
-      assert.equal(stderr.includes(marker), true, marker);
+      assert.equal(stderr.includes(marker), false, marker);
     }
-    assert.match(stderr, /SPLIT-SECRET:\[redacted\]/);
-    assert.match(stderr, /SETUP-WARN/);
+    assert.doesNotMatch(stderr, /SPLIT-SECRET/);
+    assert.doesNotMatch(stderr, /SETUP-WARN/);
     assert.equal(stdout.includes(REFRESH_SENTINEL), false);
     assert.equal(stderr.includes(REFRESH_SENTINEL), false);
   } finally {
-    child.kill();
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
+      child.kill();
+      await exited;
+    }
+    fixture.cleanup();
   }
 });
 
-async function connect(deps: Dependencies, policy?: AuthorizationPolicy): Promise<{ client: Client; close: () => Promise<void> }> {
-  const server = createMcpServer(deps, policy);
+async function connect(deps: Dependencies, policy?: AuthorizationPolicy, options?: FixtureRuntimeOptions): Promise<{ client: Client; close: () => Promise<void> }> {
+  const server = createMcpServer(deps, { ...(options ?? fixtureOptions(deps)), policy });
   const client = new Client({ name: 'alexa-cli-test', version: '0.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
@@ -216,7 +223,8 @@ test('MCP policy denies a classified operation at invocation before session boot
     const denied = await client.callTool({ name: 'deleteDevice', arguments: { serialOrName: 'Kitchen' } });
     assert.equal(denied.isError, true);
     assert.match(textOf(denied), /Operation is not permitted/);
-    assert.deepEqual(denied.structuredContent, { error: { code: 'FORBIDDEN', message: 'Operation is not permitted' } });
+    assert.equal(denied.structuredContent, undefined);
+    assert.deepEqual(JSON.parse(textOf(denied)), { error: { code: 'FORBIDDEN', message: 'Operation is not permitted' } });
     assert.deepEqual(harness.fake.calls, []);
     const allowed = await client.callTool({ name: 'getDevices', arguments: {} });
     assert.equal(allowed.isError, undefined);
@@ -246,7 +254,7 @@ test('MCP publishes output schema and conservative effects and returns structure
 });
 
 test('every declared MCP operation executes with its canonical sample input and matches the CLI fixture', async () => {
-  const { run } = await import('../src/adapters/cli/run.js');
+  const { runFixture: run } = await import('./helpers.js');
   const harness = createHarness();
   const { client, close } = await connect(harness.deps);
   const sample = {

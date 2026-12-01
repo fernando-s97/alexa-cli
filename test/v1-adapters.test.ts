@@ -3,8 +3,8 @@ import test from 'node:test';
 import { Readable } from 'node:stream';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { createV1McpServer } from '../src/adapters/mcp/v1';
-import { runV1 } from '../src/adapters/cli/v1';
+import { createMcpServer } from '../src/adapters/mcp/server';
+import { run } from '../src/adapters/cli/run';
 import { OPERATIONS } from '../src/application/administration/operations';
 import type { BrowserLogin } from '../src/application/authentication/service';
 import type { Configuration, ConfigurationRepository, ConfigurationSnapshot } from '../src/application/configuration/contract';
@@ -63,8 +63,8 @@ function textOf(result: unknown): string {
   return result.content.map(item => item && typeof item === 'object' && 'text' in item ? String(item.text) : '').join('');
 }
 function jsonOf(result: unknown): Record<string, unknown> { return JSON.parse(textOf(result)); }
-async function connect(harness: ReturnType<typeof createHarness>, options: Parameters<typeof createV1McpServer>[1]) {
-  const server = createV1McpServer(harness.deps, options);
+async function connect(harness: ReturnType<typeof createHarness>, options: Parameters<typeof createMcpServer>[1]) {
+  const server = createMcpServer(harness.deps, options);
   const client = new Client({ name: 'v1-fixture', version: '1' });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(b);
@@ -137,13 +137,13 @@ test('V1 MCP setup and explicit browser login unlock existing catalog without re
 test('V1 CLI setup reads stdin, login waits for verified persistence and operations reuse the authority', async () => {
   const f = fixture();
   const setup = createHarness({ env: {} });
-  assert.equal(await runV1(['setup'], setup.deps, f.options, Readable.from([JSON.stringify(configuration)])), 0);
+  assert.equal(await run(['setup'], setup.deps, f.options, Readable.from([JSON.stringify(configuration)])), 0);
   assert.equal(JSON.parse(setup.stdout.text()).state, 'ready');
   const before = createHarness({ env: {} });
-  assert.equal(await runV1(['getDevices'], before.deps, f.options), 2);
+  assert.equal(await run(['getDevices'], before.deps, f.options), 2);
   assert.match(before.stderr.text(), /CREDENTIAL_MISSING/);
   const harness = createHarness({ env: {} });
-  const login = runV1(['login'], harness.deps, f.options);
+  const login = run(['login'], harness.deps, f.options);
   await until(() => f.counts().begins === 1);
   f.complete();
   assert.equal(await login, 0);
@@ -151,7 +151,7 @@ test('V1 CLI setup reads stdin, login waits for verified persistence and operati
   assert.match(harness.stderr.text(), /http:\/\/127\.0\.0\.1:8080\//);
   assert.doesNotMatch(harness.stdout.text() + harness.stderr.text(), new RegExp(REFRESH_SENTINEL));
   const operation = createHarness({ env: {} });
-  assert.equal(await runV1(['getDevices'], operation.deps, f.options), 0);
+  assert.equal(await run(['getDevices'], operation.deps, f.options), 0);
   assert.deepEqual(JSON.parse(operation.stdout.text()), { method: 'getDevices' });
 });
 
