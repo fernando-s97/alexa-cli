@@ -16,7 +16,9 @@ export function createMcpServer(deps: Dependencies, options: Omit<RuntimeOptions
     if ('exposure' in operation && !operation.exposure.mcp) continue;
     server.registerTool(operation.name, {
       description: operation.description + ('exposure' in operation ? '\n' + commandHelp(operation).trim() : ''),
-      inputSchema: operation.input.shape,
+      // Preserve the canonical strict object schema; passing only its shape would
+      // let the SDK reconstruct a stripping object and discard unknown input.
+      inputSchema: operation.input,
       outputSchema: { result: operation.output },
       annotations: operation.effects,
     }, async (args: Record<string, unknown>) => {

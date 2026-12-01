@@ -94,6 +94,13 @@ test('V1 MCP discovery has no configuration or network effects and denies before
     const noSession = await connection.client.callTool({ name: 'deleteDevice', arguments: { serialOrName: 'Kitchen' } });
     assert.equal(noSession.isError, true);
     assert.equal(f.counts().configReads, 0);
+    // The SDK must not strip unknown keys before shared validation.
+    const malformed = await connection.client.callTool({ name: 'getDevices', arguments: { unexpected: true } });
+    assert.equal(malformed.isError, true);
+    const malformedAdmin = await connection.client.callTool({ name: 'login', arguments: { unexpected: true } });
+    assert.equal(malformedAdmin.isError, true);
+    assert.equal(f.counts().configReads, 0);
+    assert.equal(f.counts().begins, 0);
     assert.equal(f.counts().configWrites, 0);
     assert.deepEqual(harness.fake.calls, []);
   } finally { await connection.close(); }
