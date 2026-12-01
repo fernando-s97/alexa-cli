@@ -192,6 +192,39 @@ test('unsafe config permissions and links fail closed on POSIX', { skip: process
   assert.equal(await readFile(target, 'utf8'), '{}');
 }));
 
+test('Windows native ACLs reject unsafe grants and directory junctions', { skip: process.platform !== 'win32' }, async () => inFixture(async dir => {
+  const location = path.join(dir, 'config.json');
+  const repository = new FileConfigurationRepository(location);
+  const service = new ConfigurationService(repository, isFullyQualifiedPath);
+  const initial = await service.setup(config());
+  assert.equal((await repository.read())?.revision, initial.revision);
+  const root = process.env.SystemRoot;
+  assert.ok(root);
+  const icacls = path.join(root, 'System32', 'icacls.exe');
+  const acl = (...args: string[]) => runChild(icacls, args, { timeout: 10000, windowsHide: true });
+  // Use the well-known Everyone SID, independent of the Windows UI language.
+  await acl(location, '/grant', '*S-1-1-0:(R)');
+  try {
+    await assert.rejects(repository.read(), hasCode('CONFIGURATION_UNAVAILABLE'));
+    await assert.rejects(service.update(initial.revision, config('amazon.com')), hasCode('CONFIGURATION_UNAVAILABLE'));
+  } finally { await acl(location, '/remove:g', '*S-1-1-0'); }
+  assert.equal((await repository.read())?.revision, initial.revision);
+  await acl(dir, '/grant', '*S-1-1-0:(OI)(CI)(M)');
+  try {
+    await assert.rejects(repository.read(), hasCode('CONFIGURATION_UNAVAILABLE'));
+    await assert.rejects(service.update(initial.revision, config('amazon.com')), hasCode('CONFIGURATION_UNAVAILABLE'));
+  } finally { await acl(dir, '/remove:g', '*S-1-1-0'); }
+  assert.equal((await repository.read())?.revision, initial.revision);
+  const junction = path.join(dir, 'junction');
+  await symlink(dir, junction, 'junction');
+  try {
+    const alias = new FileConfigurationRepository(path.join(junction, 'config.json'));
+    await assert.rejects(alias.read(), hasCode('CONFIGURATION_UNAVAILABLE'));
+  } finally { await rm(junction); }
+  const next = await service.update(initial.revision, config('amazon.com'));
+  assert.equal((await repository.read())?.revision, next.revision);
+}));
+
 test('credential command roundtrip uses stdin, literal argv and explicit environment names', async () => inFixture(async dir => {
   const storage = path.join(dir, 'synthetic-store.json');
   const writer = command('-e', "const fs=require('node:fs');fs.writeFileSync(process.argv[1],fs.readFileSync(0));process.stdout.write('ignored');", storage);
