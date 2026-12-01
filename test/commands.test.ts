@@ -312,7 +312,7 @@ test('help and usage do not require a credential or call Amazon', async () => {
 
   const missing = createHarness({ env: {} });
   assert.equal(await run(['getDevices'], missing.deps), EXIT_ERROR);
-  assert.match(missing.stderr.text(), /ALEXA_REGISTRATION is not set/);
+  assert.match(missing.stderr.text(), /Credential registration is missing/);
   assert.equal(missing.stdout.text(), '');
   assert.deepEqual(missing.fake.calls, []);
 
