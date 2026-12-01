@@ -311,14 +311,14 @@ test('help and usage do not require a credential or call Amazon', async () => {
   assert.deepEqual(commandHelp.fake.calls, []);
 
   const missing = createHarness({ env: {} });
-  assert.equal(await run(['getDevices'], missing.deps), EXIT_ERROR);
+  assert.equal(await run(['getDevices'], missing.deps), EXIT_AUTH);
   assert.match(missing.stderr.text(), /Credential registration is missing/);
   assert.equal(missing.stdout.text(), '');
   assert.deepEqual(missing.fake.calls, []);
 
   const invalid = createHarness({ env: { ALEXA_REGISTRATION: `${REFRESH_SENTINEL} {` } });
-  assert.equal(await run(['getDevices'], invalid.deps), EXIT_ERROR);
-  assert.match(invalid.stderr.text(), /not valid JSON/);
+  assert.equal(await run(['getDevices'], invalid.deps), EXIT_AUTH);
+  assert.match(invalid.stderr.text(), /Credential registration is invalid/);
   assert.equal(invalid.stderr.text().includes(REFRESH_SENTINEL), false);
   assert.equal(invalid.stdout.text(), '');
 });
