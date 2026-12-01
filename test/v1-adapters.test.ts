@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { Readable } from 'node:stream';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createMcpServer } from '../src/adapters/mcp/server';
+import { run } from '../src/adapters/cli/run';
+import { OPERATIONS } from '../src/application/administration/operations';
+import type { BrowserLogin } from '../src/application/authentication/service';
+import type { Configuration, ConfigurationRepository, ConfigurationSnapshot } from '../src/application/configuration/contract';
+import type { RegistrationRecord } from '../src/application/credentials/registration';
+import type { CredentialStore } from '../src/application/credentials/store';
+import { OperationError } from '../src/shared/errors';
+import { createHarness, installNetworkGuard, REFRESH_SENTINEL, registration } from './helpers';
+
+installNetworkGuard();
+const configuration: Configuration = { schemaVersion: 1, amazon: { region: 'amazon.com.br', language: 'pt-BR' },
+  authentication: { timeoutSeconds: 30 }, credentialStore: {
+    read: { command: process.execPath, args: [], inheritEnv: [] }, write: { command: process.execPath, args: [], inheritEnv: [] },
+  } };
+function fixture() {
+  let snapshot: ConfigurationSnapshot | undefined;
+  let credential: RegistrationRecord | undefined;
+  let revision = 0, reads = 0, writes = 0, configReads = 0, configWrites = 0, begins = 0, closes = 0;
+  let callback!: (value: unknown) => void;
+  const repo: ConfigurationRepository = {
+    location: '/fixture/config.json',
+    async read() { configReads++; return snapshot; },
+    async create(value) {
+      if (snapshot) throw new OperationError('conflict', 'CONFIGURATION_CONFLICT');
+      configWrites++;
+      return snapshot = { configuration: value, revision: String(++revision) };
+    },
+    async replace(expected, value) {
+      if (!snapshot || expected !== snapshot.revision) throw new OperationError('conflict', 'CONFIGURATION_CONFLICT');
+      configWrites++;
+      return snapshot = { configuration: value, revision: String(++revision) };
+    },
+    async withCurrent(expected, action) {
+      if (!snapshot || expected !== snapshot.revision) throw new OperationError('conflict', 'CONFIGURATION_CONFLICT');
+      return action(snapshot);
+    },
+  };
+  const store: CredentialStore = {
+    async read() { reads++; return credential ? { state: 'present', registration: credential } : { state: 'missing' }; },
+    async write(value) { writes++; credential = value; return { state: 'acknowledged' }; },
+  };
+  const browser: BrowserLogin = { async begin() {
+    begins++;
+    const pending = new Promise<unknown>(resolve => { callback = resolve; });
+    return { url: 'http://127.0.0.1:8080/', registration: pending, async close() { closes++; } };
+  } };
+  return { repo, options: { repository: repo, store: () => store, browser },
+    counts: () => ({ reads, writes, configReads, configWrites, begins, closes }),
+    complete: () => callback(registration()),
+    seed: async () => { await repo.create(configuration); credential = registration(); },
+    rotate: () => { credential = registration({ refreshToken: 'SYNTHETIC-ROTATED' }); },
+  };
+}
+
+function textOf(result: unknown): string {
+  if (!result || typeof result !== 'object' || !('content' in result) || !Array.isArray(result.content)) return '';
+  return result.content.map(item => item && typeof item === 'object' && 'text' in item ? String(item.text) : '').join('');
+}
+function jsonOf(result: unknown): Record<string, unknown> { return JSON.parse(textOf(result)); }
+async function connect(harness: ReturnType<typeof createHarness>, options: Parameters<typeof createMcpServer>[1]) {
+  const server = createMcpServer(harness.deps, options);
+  const client = new Client({ name: 'v1-fixture', version: '1' });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(b);
+  await client.connect(a);
+  return { client, async close() { await client.close(); await server.close(); } };
+}
+async function until(action: () => boolean): Promise<void> {
+  const end = Date.now() + 3000;
+  while (!action()) {
+    if (Date.now() >= end) assert.fail('fixture timed out');
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+}
+
+test('V1 MCP discovery has no configuration or network effects and denies before effects', async () => {
+  const f = fixture(), harness = createHarness({ env: {} });
+  const connection = await connect(harness, { ...f.options, policy: { allows: p => p !== 'config:write' && p !== 'devices:delete' } });
+  try {
+    const tools = (await connection.client.listTools()).tools;
+    assert.deepEqual(tools.map(t => t.name).sort(), OPERATIONS.map(t => t.name).sort());
+    assert.equal(f.counts().configReads, 0);
+    assert.equal(f.counts().reads, 0);
+    const denied = await connection.client.callTool({ name: 'setup', arguments: { configuration } });
+    assert.equal(denied.isError, true);
+    assert.equal(denied.structuredContent, undefined);
+    assert.equal((jsonOf(denied).error as { code: string }).code, 'FORBIDDEN');
+    const noSession = await connection.client.callTool({ name: 'deleteDevice', arguments: { serialOrName: 'Kitchen' } });
+    assert.equal(noSession.isError, true);
+    assert.equal(f.counts().configReads, 0);
+    assert.equal(f.counts().configWrites, 0);
+    assert.deepEqual(harness.fake.calls, []);
+  } finally { await connection.close(); }
+});
+
+test('V1 MCP setup and explicit browser login unlock existing catalog without restart', async () => {
+  const f = fixture(), harness = createHarness({ env: {} });
+  const { client, close } = await connect(harness, f.options);
+  try {
+    const before = (await client.listTools()).tools.map(t => t.name);
+    const missing = await client.callTool({ name: 'getDevices', arguments: {} });
+    assert.equal(missing.isError, true);
+    assert.equal(missing.structuredContent, undefined);
+    assert.equal((jsonOf(missing).error as { code: string }).code, 'CONFIGURATION_REQUIRED');
+    const setup = await client.callTool({ name: 'setup', arguments: { configuration } });
+    assert.equal(setup.isError, undefined);
+    assert.equal(jsonOf(setup).state, 'ready');
+    const noCredential = await client.callTool({ name: 'getDevices', arguments: {} });
+    assert.equal(noCredential.isError, true);
+    assert.equal(noCredential.structuredContent, undefined);
+    assert.equal((jsonOf(noCredential).error as { code: string }).code, 'CREDENTIAL_MISSING');
+    const pending = await client.callTool({ name: 'login', arguments: {} });
+    assert.equal(pending.isError, undefined);
+    const attempt = jsonOf(pending);
+    assert.equal(attempt.state, 'pending');
+    assert.equal(attempt.url, 'http://127.0.0.1:8080/');
+    assert.equal(f.counts().writes, 0);
+    f.complete();
+    await until(() => f.counts().closes === 1);
+    const verified = await client.callTool({ name: 'get_auth_status', arguments: { attemptId: attempt.id } });
+    assert.equal(jsonOf(verified).state, 'ready');
+    assert.equal(f.counts().writes, 1);
+    const devices = await client.callTool({ name: 'getDevices', arguments: {} });
+    assert.equal(devices.isError, undefined);
+    assert.deepEqual(devices.structuredContent, { result: { method: 'getDevices' } });
+    assert.deepEqual((await client.listTools()).tools.map(t => t.name), before);
+    assert.doesNotMatch(JSON.stringify([pending, verified, devices]), new RegExp(REFRESH_SENTINEL));
+  } finally { await close(); }
+});
+
+test('V1 CLI setup reads stdin, login waits for verified persistence and operations reuse the authority', async () => {
+  const f = fixture();
+  const setup = createHarness({ env: {} });
+  assert.equal(await run(['setup'], setup.deps, f.options, Readable.from([JSON.stringify(configuration)])), 0);
+  assert.equal(JSON.parse(setup.stdout.text()).state, 'ready');
+  const before = createHarness({ env: {} });
+  assert.equal(await run(['getDevices'], before.deps, f.options), 2);
+  assert.match(before.stderr.text(), /CREDENTIAL_MISSING/);
+  const harness = createHarness({ env: {} });
+  const login = run(['login'], harness.deps, f.options);
+  await until(() => f.counts().begins === 1);
+  f.complete();
+  assert.equal(await login, 0);
+  assert.equal(JSON.parse(harness.stdout.text()).state, 'ready');
+  assert.match(harness.stderr.text(), /http:\/\/127\.0\.0\.1:8080\//);
+  assert.doesNotMatch(harness.stdout.text() + harness.stderr.text(), new RegExp(REFRESH_SENTINEL));
+  const operation = createHarness({ env: {} });
+  assert.equal(await run(['getDevices'], operation.deps, f.options), 0);
+  assert.deepEqual(JSON.parse(operation.stdout.text()), { method: 'getDevices' });
+});
+
+test('V1 MCP rereads registration per operation, reopens on rotation and reports strict error result', async () => {
+  const f = fixture();
+  await f.seed();
+  const harness = createHarness({ env: {} });
+  const { client, close } = await connect(harness, f.options);
+  try {
+    for (let i = 0; i < 2; i++) assert.equal((await client.callTool({ name: 'getDevices', arguments: {} })).isError, undefined);
+    assert.equal(f.counts().reads, 2);
+    assert.equal(harness.fake.calls.filter(c => c.name === 'getEndpoints').length, 1);
+    f.rotate();
+    assert.equal((await client.callTool({ name: 'getDevices', arguments: {} })).isError, undefined);
+    assert.equal(f.counts().reads, 3);
+    assert.equal(harness.fake.calls.filter(c => c.name === 'getEndpoints').length, 2);
+    harness.fake.handlers.set('deleteDevice', (_args, cb) => cb?.(new Error('401 Unauthorized')));
+    const failure = await client.callTool({ name: 'deleteDevice', arguments: { serialOrName: 'Kitchen' } });
+    assert.equal(failure.isError, true);
+    assert.equal(failure.structuredContent, undefined);
+    const error = jsonOf(failure).error as { code: string; recovery: { retrySafe: boolean } };
+    assert.equal(error.code, 'AUTH_EXPIRED');
+    assert.equal(error.recovery.retrySafe, false);
+    assert.equal(harness.fake.calls.filter(c => c.name === 'deleteDevice').length, 1);
+  } finally { await close(); }
+});
