@@ -7,7 +7,7 @@ import { createHarness, installNetworkGuard, runFixture as run, fixtureConfigura
 
 installNetworkGuard();
 
-test('CLI rejects invalid or missing operation arguments before opening a session', async () => {
+void test('CLI rejects invalid or missing operation arguments before opening a session', async () => {
   for (const argv of [
     ['getMedia'],
     ['setDeviceNotificationVolume', '--serialOrName', 'Kitchen', '--volumeLevel', 'invalid'],
@@ -20,7 +20,7 @@ test('CLI rejects invalid or missing operation arguments before opening a sessio
   }
 });
 
-test('shared execution validates before resolving configuration or external credentials', async () => {
+void test('shared execution validates before resolving configuration or external credentials', async () => {
   const harness = createHarness();
   let resolutions = 0;
   const original = harness.runtimeOptions.store!;
@@ -39,7 +39,7 @@ test('shared execution validates before resolving configuration or external cred
   } finally { await executor.shutdown(); }
 });
 
-test('shared executor invalidates an authenticated session after rejection without retrying the failed operation', async () => {
+void test('shared executor invalidates an authenticated session after rejection without retrying the failed operation', async () => {
   const harness = createHarness();
   let opens = 0;
   const executor = createApplicationRuntime({
@@ -61,7 +61,7 @@ test('shared executor invalidates an authenticated session after rejection witho
   await executor.shutdown();
 });
 
-test('all reviewed catalog operations have known permissions and equal default exposure', () => {
+void test('all reviewed catalog operations have known permissions and equal default exposure', () => {
   for (const operation of COMMANDS) {
     assert.equal(operation.access.authentication, 'required', operation.name);
     assert.equal(isKnownPermission(operation.access.permission), true, operation.name);
@@ -72,7 +72,7 @@ test('all reviewed catalog operations have known permissions and equal default e
   }
 });
 
-test('CLI policy denies a classified operation before resolving a session', async () => {
+void test('CLI policy denies a classified operation before resolving a session', async () => {
   const harness = createHarness();
   const policy: AuthorizationPolicy = {
     allows: (permission) => permission !== 'devices:delete',
@@ -83,7 +83,7 @@ test('CLI policy denies a classified operation before resolving a session', asyn
   assert.equal(await run(['getDevices'], harness.deps, policy), 0);
 });
 
-test('session initialization timeout returns an error instead of hanging or invoking the operation', async () => {
+void test('session initialization timeout returns an error instead of hanging or invoking the operation', async () => {
   const harness = createHarness();
   harness.fake.handlers.set('getEndpoints', () => undefined);
   const executor = createApplicationRuntime(harness.deps, { ...harness.runtimeOptions, transport: 'cli', sessionTimeoutMs: 15 });
@@ -94,7 +94,7 @@ test('session initialization timeout returns an error instead of hanging or invo
   await executor.shutdown();
 });
 
-test('timed out mutation is not retried, and late completion does not change the result', async () => {
+void test('timed out mutation is not retried, and late completion does not change the result', async () => {
   const harness = createHarness();
   let late: ((...values: unknown[]) => void) | undefined;
   harness.fake.handlers.set('deleteDevice', (_args, callback) => {
@@ -112,14 +112,14 @@ test('timed out mutation is not retried, and late completion does not change the
   await executor.shutdown();
 });
 
-test('untrusted Amazon page is rejected before constructing a session', async () => {
+void test('untrusted Amazon page is rejected before constructing a session', async () => {
   const harness = createHarness({ configuration: fixtureConfiguration('amazon.com.attacker.invalid') });
   assert.equal(await run(['getDevices'], harness.deps), 1);
   assert.deepEqual(harness.fake.calls, []);
   assert.match(harness.stderr.text(), /supported Amazon domain/);
 });
 
-test('untrusted Alexa website endpoint is rejected before prepare or operation', async () => {
+void test('untrusted Alexa website endpoint is rejected before prepare or operation', async () => {
   const harness = createHarness();
   harness.fake.handlers.set('getEndpoints', (_args, callback) => callback?.(null, {
     websiteApiUrl: 'https://amazon.com.attacker.invalid',
@@ -128,7 +128,7 @@ test('untrusted Alexa website endpoint is rejected before prepare or operation',
   assert.equal(harness.fake.calls.some(call => call.name === 'prepare' || call.name === 'getDevices'), false);
 });
 
-test('missing and invalid credentials have stable authentication errors without opening a session', async () => {
+void test('missing and invalid credentials have stable authentication errors without opening a session', async () => {
   for (const [registration, code] of [[null, 'CREDENTIAL_MISSING'], ['invalid', 'CREDENTIAL_INVALID']] as const) {
     const harness = createHarness({ registration });
     const executor = createApplicationRuntime(harness.deps, { ...harness.runtimeOptions, transport: 'cli' });
@@ -141,7 +141,7 @@ test('missing and invalid credentials have stable authentication errors without 
   }
 });
 
-test('untrusted bearer API endpoint is rejected before prepare or operation', async () => {
+void test('untrusted bearer API endpoint is rejected before prepare or operation', async () => {
   const harness = createHarness();
   harness.fake.handlers.set('getEndpoints', (_args, callback) => callback?.(null, {
     websiteApiUrl: 'https://alexa.amazon.com.br',

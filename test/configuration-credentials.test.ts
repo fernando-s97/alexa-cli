@@ -27,7 +27,7 @@ async function inFixture(action: (dir: string) => Promise<void>) {
   try { await action(directory); } finally { await rm(directory, { recursive: true, force: true }); }
 }
 
-test('configuration path selection is independent of cwd and explicit overrides fail closed', () => {
+void test('configuration path selection is independent of cwd and explicit overrides fail closed', () => {
   assert.equal(resolveConfigurationPath({ platform: 'linux', home: '/home/u', env: { XDG_CONFIG_HOME: 'relative' } }),
     '/home/u/.config/alexa-cli/config.json');
   assert.equal(resolveConfigurationPath({ platform: 'linux', home: '/home/u', env: { XDG_CONFIG_HOME: '/xdg' } }),
@@ -45,7 +45,7 @@ test('configuration path selection is independent of cwd and explicit overrides 
   assert.throws(() => resolveConfigurationPath({ platform: 'win32', env: {} }), hasCode('INVALID_CONFIG'));
 });
 
-test('configuration setup is explicit and validated, revision conflicts do not overwrite', async () => inFixture(async dir => {
+void test('configuration setup is explicit and validated, revision conflicts do not overwrite', async () => inFixture(async dir => {
   const location = path.join(dir, 'new', 'config.json');
   const repository = new FileConfigurationRepository(location);
   const service = new ConfigurationService(repository, isFullyQualifiedPath);
@@ -69,7 +69,7 @@ test('configuration setup is explicit and validated, revision conflicts do not o
   if (process.platform !== 'win32') assert.equal((await lstat(location)).mode & 0o077, 0);
 }));
 
-test('identical-value publications invalidate stale revisions and prevent ABA replacement', async () => inFixture(async dir => {
+void test('identical-value publications invalidate stale revisions and prevent ABA replacement', async () => inFixture(async dir => {
   const repository = new FileConfigurationRepository(path.join(dir, 'config.json'));
   const service = new ConfigurationService(repository, isFullyQualifiedPath);
   const first = await service.setup(config());
@@ -82,7 +82,7 @@ test('identical-value publications invalidate stale revisions and prevent ABA re
   await assert.rejects(service.update(first.revision, config('amazon.de')), hasCode('CONFIGURATION_CONFLICT'));
 }));
 
-test('invalid persisted config can be replaced with its safe opaque revision', async () => inFixture(async dir => {
+void test('invalid persisted config can be replaced with its safe opaque revision', async () => inFixture(async dir => {
   const location = path.join(dir, 'config.json');
   await writeFile(location, '{"unexpected":"SYNTHETIC-ONLY"}', { mode: 0o600 });
   const service = new ConfigurationService(new FileConfigurationRepository(location), isFullyQualifiedPath);
@@ -95,7 +95,7 @@ test('invalid persisted config can be replaced with its safe opaque revision', a
   assert.equal((await service.status()).revision, next.revision);
 }));
 
-test('configuration resource reservation rejects overlapping commits and stale revisions', async () => inFixture(async dir => {
+void test('configuration resource reservation rejects overlapping commits and stale revisions', async () => inFixture(async dir => {
   const location = path.join(dir, 'config.json');
   const one = new FileConfigurationRepository(location);
   const two = new FileConfigurationRepository(location);
@@ -117,7 +117,7 @@ test('configuration resource reservation rejects overlapping commits and stale r
   assert.deepEqual(await readdir(dir), ['config.json']);
 }));
 
-test('two independent processes cannot silently overwrite the same configuration revision', async () => inFixture(async dir => {
+void test('two independent processes cannot silently overwrite the same configuration revision', async () => inFixture(async dir => {
   const location = path.join(dir, 'config.json');
   const repository = new FileConfigurationRepository(location);
   const service = new ConfigurationService(repository, isFullyQualifiedPath);
@@ -133,7 +133,7 @@ test('two independent processes cannot silently overwrite the same configuration
   assert.ok(['amazon.com', 'amazon.de'].includes(current.configuration.amazon.region));
 }));
 
-test('orphan reservation fails closed and is recoverable only after operator cleanup', async () => inFixture(async dir => {
+void test('orphan reservation fails closed and is recoverable only after operator cleanup', async () => inFixture(async dir => {
   const location = path.join(dir, 'config.json');
   const service = new ConfigurationService(new FileConfigurationRepository(location), isFullyQualifiedPath);
   const initial = await service.setup(config());
@@ -144,7 +144,7 @@ test('orphan reservation fails closed and is recoverable only after operator cle
   await service.update(initial.revision, config('amazon.com'));
 }));
 
-test('abrupt writer death before and after atomic publication preserves a complete snapshot', async () => {
+void test('abrupt writer death before and after atomic publication preserves a complete snapshot', async () => {
   for (const phase of ['before', 'after']) {
     await inFixture(async dir => {
       const location = path.join(dir, 'config.json');
@@ -192,7 +192,7 @@ test('abrupt writer death before and after atomic publication preserves a comple
   }
 });
 
-test('unsafe config permissions and links fail closed on POSIX', { skip: process.platform === 'win32' }, async () => inFixture(async dir => {
+void test('unsafe config permissions and links fail closed on POSIX', { skip: process.platform === 'win32' }, async () => inFixture(async dir => {
   const location = path.join(dir, 'config.json');
   const target = path.join(dir, 'other.json');
   const service = new ConfigurationService(new FileConfigurationRepository(location), isFullyQualifiedPath);
@@ -208,7 +208,7 @@ test('unsafe config permissions and links fail closed on POSIX', { skip: process
   assert.equal(await readFile(target, 'utf8'), '{}');
 }));
 
-test('POSIX rejects user-owned symlink ancestors even when the target is private', {
+void test('POSIX rejects user-owned symlink ancestors even when the target is private', {
   skip: process.platform === 'win32' || process.getuid?.() === 0,
 }, async () => inFixture(async dir => {
   const real = path.join(dir, 'real');
@@ -223,7 +223,7 @@ test('POSIX rejects user-owned symlink ancestors even when the target is private
   await assert.rejects(repository.read(), hasCode('CONFIGURATION_UNAVAILABLE'));
 }));
 
-test('Windows native ACLs reject unsafe grants and directory junctions', { skip: process.platform !== 'win32' }, async () => inFixture(async dir => {
+void test('Windows native ACLs reject unsafe grants and directory junctions', { skip: process.platform !== 'win32' }, async () => inFixture(async dir => {
   const location = path.join(dir, 'config.json');
   const repository = new FileConfigurationRepository(location);
   const service = new ConfigurationService(repository, isFullyQualifiedPath);
@@ -261,7 +261,7 @@ test('Windows native ACLs reject unsafe grants and directory junctions', { skip:
   assert.equal((await repository.read())?.revision, next.revision);
 }));
 
-test('credential command roundtrip uses stdin, literal argv and explicit environment names', async () => inFixture(async dir => {
+void test('credential command roundtrip uses stdin, literal argv and explicit environment names', async () => inFixture(async dir => {
   const storage = path.join(dir, 'synthetic-store.json');
   const writer = command('-e', "const fs=require('node:fs');fs.writeFileSync(process.argv[1],fs.readFileSync(0));process.stdout.write('ignored');", storage);
   const reader = command('-e', "process.stdout.write(require('node:fs').readFileSync(process.argv[1]));", storage);
@@ -276,7 +276,7 @@ test('credential command roundtrip uses stdin, literal argv and explicit environ
   assert.deepEqual(await scoped.read(), { state: 'present', registration: { cookie: literal, visible: 'yes' } });
 }));
 
-test('credential command read distinguishes missing, invalid, unavailable and bounded failures', async () => {
+void test('credential command read distinguishes missing, invalid, unavailable and bounded failures', async () => {
   const read = (script: string, limits?: { timeoutMs?: number; maxBytes?: number }) => new CommandCredentialStore({
     read: command('-e', script), write: command('-e', ''),
   }, process.env, limits).read();
@@ -291,7 +291,7 @@ test('credential command read distinguishes missing, invalid, unavailable and bo
   await assert.rejects(read("setInterval(()=>{},1000);", { timeoutMs: 200 }), hasCode('CREDENTIAL_STORE_UNAVAILABLE'));
 });
 
-test('write acknowledgement is distinct from uncertain effects; no blind retry', async () => inFixture(async dir => {
+void test('write acknowledgement is distinct from uncertain effects; no blind retry', async () => inFixture(async dir => {
   const target = path.join(dir, 'synthetic-store.json');
   const store = new CommandCredentialStore({ read: command('-e', "process.stdout.write(require('node:fs').readFileSync(process.argv[1]));", target),
     write: command('-e', "const fs=require('node:fs');fs.writeFileSync(process.argv[1],fs.readFileSync(0));process.stderr.write('SYNTHETIC-ONLY');process.exit(7);", target) });

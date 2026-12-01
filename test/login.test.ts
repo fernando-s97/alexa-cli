@@ -26,7 +26,7 @@ function cookieDouble(mode: 'success' | 'failure' | 'hang') {
   return { cookie, calls, get seen() { return seen; } };
 }
 
-test('CLI login uses loopback, persists verified credentials and returns only safe state', async () => {
+void test('CLI login uses loopback, persists verified credentials and returns only safe state', async () => {
   const fake = cookieDouble('success');
   const harness = createHarness({ alexaCookie: fake.cookie, registration: null });
   assert.equal(await run(['login'], harness.deps), EXIT_OK);
@@ -42,7 +42,7 @@ test('CLI login uses loopback, persists verified credentials and returns only sa
   assert.equal(await harness.runtimeOptions.store!(fixtureConfiguration()).read().then(v => v.state), 'present');
 });
 
-test('CLI login failure closes proxy without exposing credentials', async () => {
+void test('CLI login failure closes proxy without exposing credentials', async () => {
   const fake = cookieDouble('failure');
   const harness = createHarness({ alexaCookie: fake.cookie });
   assert.equal(await run(['login'], harness.deps), EXIT_ERROR);
@@ -51,7 +51,7 @@ test('CLI login failure closes proxy without exposing credentials', async () => 
   assert.doesNotMatch(harness.stderr.text(), new RegExp(NEW_REFRESH + '|' + REFRESH_SENTINEL));
 });
 
-test('CLI login timeout closes proxy without exporting credentials', async () => {
+void test('CLI login timeout closes proxy without exporting credentials', async () => {
   const fake = cookieDouble('hang');
   const configuration = fixtureConfiguration();
   configuration.authentication.timeoutSeconds = 1;

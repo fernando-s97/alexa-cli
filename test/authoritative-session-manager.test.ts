@@ -19,7 +19,7 @@ function deferred<T>() {
 }
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 
-test('each acquisition rereads authority while matching generations share one initialization', async () => {
+void test('each acquisition rereads authority while matching generations share one initialization', async () => {
   let reads = 0, opens = 0, stops = 0;
   const manager = createAuthoritativeSessionManager({ async read() { reads++; return source('ONE'); } },
     async () => ({ id: ++opens }), () => { stops++; });
@@ -38,7 +38,7 @@ test('each acquisition rereads authority while matching generations share one in
   assert.equal(stops, 1);
 });
 
-test('credential rotation opens a new session without stopping a leased old session', async () => {
+void test('credential rotation opens a new session without stopping a leased old session', async () => {
   let current = source('ONE');
   const stopped: string[] = [];
   const manager = createAuthoritativeSessionManager({ async read() { return current; } },
@@ -64,7 +64,7 @@ test('credential rotation opens a new session without stopping a leased old sess
   assert.deepEqual(stopped, ['SYNTHETIC-ONE', 'SYNTHETIC-TWO']);
 });
 
-test('late initialization cannot dispatch an operation with a superseded generation', async () => {
+void test('late initialization cannot dispatch an operation with a superseded generation', async () => {
   let current = source('ONE');
   const slow = deferred<string>();
   const stopped: string[] = [];
@@ -84,7 +84,7 @@ test('late initialization cannot dispatch an operation with a superseded generat
   manager.shutdown();
 });
 
-test('late authority read cannot replace a newer observed registration', async () => {
+void test('late authority read cannot replace a newer observed registration', async () => {
   const slow = deferred<ReturnType<typeof source>>();
   let reads = 0, opens = 0;
   const manager = createAuthoritativeSessionManager({ read() { return ++reads === 1 ? slow.promise : Promise.resolve(source('TWO')); } },
@@ -100,7 +100,7 @@ test('late authority read cannot replace a newer observed registration', async (
   manager.shutdown();
 });
 
-test('missing credentials invalidate reuse and a later operation observes recovered storage', async () => {
+void test('missing credentials invalidate reuse and a later operation observes recovered storage', async () => {
   let missing = false, opened = 0;
   const manager = createAuthoritativeSessionManager({ async read() {
     if (missing) throw new OperationError('missing', 'CREDENTIAL_MISSING');

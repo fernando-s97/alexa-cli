@@ -18,7 +18,7 @@ function libraryMethods(): string[] {
   });
 }
 
-test('enumerates alexa-remote2 public methods and fails if a method has no command', () => {
+void test('enumerates alexa-remote2 public methods and fails if a method has no command', () => {
   const methods = libraryMethods();
   const commands = new Set(COMMANDS.map((command) => command.name));
   const allowlist = new Set(Object.keys(METHOD_ALLOWLIST));

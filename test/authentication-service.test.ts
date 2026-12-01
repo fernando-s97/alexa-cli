@@ -97,7 +97,7 @@ async function terminal(service: AuthenticationService, id: string): Promise<Log
   return service.getStatus(id)!;
 }
 
-test('explicit login returns private URL, verifies, persists once, reads back and closes', async () => {
+void test('explicit login returns private URL, verifies, persists once, reads back and closes', async () => {
   const f = fixture();
   const start = await f.service.start();
   assert.equal(start.state, 'pending');
@@ -113,7 +113,7 @@ test('explicit login returns private URL, verifies, persists once, reads back an
   assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC|csrf/);
 });
 
-test('uncertain write can become ready only after matching readback and session verification', async () => {
+void test('uncertain write can become ready only after matching readback and session verification', async () => {
   const f = fixture();
   f.setMode('uncertain');
   const a = await f.service.start();
@@ -130,7 +130,7 @@ test('uncertain write can become ready only after matching readback and session 
   assert.equal(g.counts().verifies, 1);
 });
 
-test('a changed config or competing persisted registration rejects a stale login before write', async () => {
+void test('a changed config or competing persisted registration rejects a stale login before write', async () => {
   const f = fixture();
   const a = await f.service.start();
   await f.repository.replace('r1', config);
@@ -145,7 +145,7 @@ test('a changed config or competing persisted registration rejects a stale login
   assert.equal(g.counts().writes, 0);
 });
 
-test('cancellation and expiration prevent late callback writes and close the owned browser', async () => {
+void test('cancellation and expiration prevent late callback writes and close the owned browser', async () => {
   const f = fixture();
   const a = await f.service.start();
   assert.equal(f.service.cancel(a.id).state, 'cancelled');
@@ -161,7 +161,7 @@ test('cancellation and expiration prevent late callback writes and close the own
   assert.equal(g.counts().writes, 0);
 });
 
-test('cancel after dispatch does not pretend rollback or release the resource reservation', async () => {
+void test('cancel after dispatch does not pretend rollback or release the resource reservation', async () => {
   const f = fixture();
   const release = deferred<void>();
   f.setPause(release.promise);
@@ -176,7 +176,7 @@ test('cancel after dispatch does not pretend rollback or release the resource re
   assert.equal(f.counts().writes, 1);
 });
 
-test('credential authority reads the current store at every boundary, not an in-memory credential cache', async () => {
+void test('credential authority reads the current store at every boundary, not an in-memory credential cache', async () => {
   const f = fixture();
   assert.deepEqual((await f.authority.read()).registration, old);
   f.setValue(other);
@@ -188,7 +188,7 @@ test('credential authority reads the current store at every boundary, not an in-
   assert.equal(f.counts().reads, 3);
 });
 
-test('candidate verification and predispatch store failure do not report connected', async () => {
+void test('candidate verification and predispatch store failure do not report connected', async () => {
   const f = fixture();
   f.failVerify();
   const a = await f.service.start();

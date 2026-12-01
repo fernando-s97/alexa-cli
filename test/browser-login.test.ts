@@ -25,7 +25,7 @@ function fixture() {
     callback: (err: Error | null, value?: unknown) => callback(err, value) };
 }
 
-test('upstream double callback yields only loopback URL and one internal registration', async () => {
+void test('upstream double callback yields only loopback URL and one internal registration', async () => {
   const f = fixture(), controller = new AbortController();
   const starting = f.adapter.begin(config, controller.signal);
   assert.equal(f.options().proxyOwnIp, '127.0.0.1');
@@ -44,7 +44,7 @@ test('upstream double callback yields only loopback URL and one internal registr
   assert.equal(f.stops(), 1);
 });
 
-test('cancellation before or after readiness closes the owned proxy and rejects late callbacks', async () => {
+void test('cancellation before or after readiness closes the owned proxy and rejects late callbacks', async () => {
   const a = fixture(), one = new AbortController();
   const starting = a.adapter.begin(config, one.signal);
   one.abort();
@@ -62,7 +62,7 @@ test('cancellation before or after readiness closes the owned proxy and rejects 
   assert.equal(b.stops(), 1);
 });
 
-test('non-loopback browser URL is rejected without leaking raw diagnostics', async () => {
+void test('non-loopback browser URL is rejected without leaking raw diagnostics', async () => {
   const f = fixture(), signal = new AbortController().signal;
   const start = f.adapter.begin(config, signal);
   f.callback(new Error('Please open http://example.org:8080/SYNTHETIC-ONLY'));

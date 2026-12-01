@@ -42,7 +42,7 @@ function model() {
   };
 }
 
-test('spike: pinned MCP SDK stable discovery, recoverable guard, explicit setup/login/status/cancel', async () => {
+void test('spike: pinned MCP SDK stable discovery, recoverable guard, explicit setup/login/status/cancel', async () => {
   const core = model();
   const server = new McpServer({ name: 'design-spike', version: '0' });
   const client = new Client({ name: 'baseline-consumer', version: '0' });
@@ -122,7 +122,7 @@ test('spike: pinned MCP SDK stable discovery, recoverable guard, explicit setup/
   }
 });
 
-test('spike: pinned Commander supports stable help and explicit setup/login with deterministic guard', async () => {
+void test('spike: pinned Commander supports stable help and explicit setup/login with deterministic guard', async () => {
   const core = model();
   const invoke = async (argv: string[]) => {
     let output = '';
