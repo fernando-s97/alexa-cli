@@ -24,7 +24,7 @@ function deferred<T>() {
 
 function fixture(initial: RegistrationRecord | undefined = old) {
   let current: ConfigurationSnapshot | undefined = { configuration: config, revision: 'r1' };
-  let stored = initial;
+  let stored: RegistrationRecord | undefined = initial;
   let writes = 0, reads = 0, closes = 0, verifies = 0, busy = false;
   let mode: 'acknowledged' | 'uncertain' | 'mismatch' | 'unavailable' = 'acknowledged';
   let pause: Promise<void> | undefined;
