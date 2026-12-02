@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import process from 'node:process';
+import { log } from 'node:console';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -145,7 +147,7 @@ try {
   npm(consumer, ['uninstall', '--offline', '--cache', emptyCache, '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', pkg.name]);
   assert.equal(fs.existsSync(installed), false);
   assert.equal(fs.existsSync(shim), false);
-  console.log(JSON.stringify({ kind: 'private_package_evidence', version: pkg.version, node: process.versions.node,
+  log(JSON.stringify({ kind: 'private_package_evidence', version: pkg.version, node: process.versions.node,
     platform: process.platform, arch: process.arch, sha256: digest, integrity: a.integrity, bytes: a.size,
     unpackedBytes: a.unpackedSize, files: a.files.length, runtimePackages: staged.size,
     missingLicenseFileReview: [...staged.values()].filter(value => !value.licenseFiles.length).length,
