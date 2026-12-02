@@ -3,7 +3,7 @@ import { ConfigurationService, ConfigurationValidationError, type ConfigurationS
 import { AuthenticationService, RegistrationAuthority } from '../authentication/service';
 import type { RegistrationRecord } from '../credentials/registration';
 import type { ExecutionResult } from '../executor';
-import type { Diagnostic } from '../../shared/diagnostics';
+import type { Diagnostic, LoginDiagnostic } from '../../shared/diagnostics';
 import { OperationError, type ErrorCode } from '../../shared/errors';
 import { defaultPolicy, isKnownPermission, type AuthorizationPolicy, type Permission, type Transport } from '../../security/authorization';
 import { COMMANDS } from '../operations/catalog';
@@ -63,10 +63,10 @@ const safeMessages: Partial<Record<ErrorCode, string>> = {
   TIMEOUT: 'Operation timed out',
   UPSTREAM_ERROR: 'Alexa integration failed',
 };
-export function administrativeFailure(code: ErrorCode, diagnostic?: Diagnostic): ExecutionResult {
+export function administrativeFailure(code: ErrorCode, diagnostic?: Diagnostic, cleanupDiagnostic?: LoginDiagnostic): ExecutionResult {
   const kind = code === 'FORBIDDEN' ? 'forbidden' :
     ['CREDENTIAL_MISSING', 'CREDENTIAL_INVALID', 'AUTH_EXPIRED'].includes(code) ? 'authentication' : 'operation';
-  return { ok: false, kind, code, message: code === 'FORBIDDEN' ? 'Operation is not permitted' : safeMessages[code] ?? 'Operation failed', ...(diagnostic ? { diagnostic } : {}) };
+  return { ok: false, kind, code, message: code === 'FORBIDDEN' ? 'Operation is not permitted' : safeMessages[code] ?? 'Operation failed', ...(diagnostic ? { diagnostic } : {}), ...(cleanupDiagnostic ? { cleanupDiagnostic } : {}) };
 }
 const success = (value: unknown): ExecutionResult => ({ ok: true, json: JSON.stringify(output.parse(value)) });
 
@@ -99,7 +99,7 @@ export function createAdministrativeExecutor({ config, authority, authentication
           }
           case 'login': {
             const started = await authentication.start();
-            if (started.error) return administrativeFailure(started.error, started.diagnostic);
+            if (started.error) return administrativeFailure(started.error, started.diagnostic, started.cleanupDiagnostic);
             return success(started);
           }
           case 'cancel_login': return success(authentication.cancel(String(value.attemptId)));
