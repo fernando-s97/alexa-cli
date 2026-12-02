@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -8,17 +9,47 @@ import { log } from 'node:console';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-const [artifact, tool, extracted] = process.argv.slice(2);
-assert.ok([artifact, tool, extracted].every(value => value && path.isAbsolute(value)));
+const [artifact, schemaFile, extracted] = process.argv.slice(2);
+assert.ok([artifact, schemaFile, extracted].every(value => value && path.isAbsolute(value)));
 const manifestPath = path.join(artifact, 'hosts/mcpb/manifest.json');
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 const directory = path.dirname(manifestPath);
 const archive = path.join(artifact, 'alexa-cli-' + manifest.version + '.mcpb');
-const toolVersion = execFileSync(process.execPath, [tool, '--version'], { encoding: 'utf8' }).trim();
-assert.equal(toolVersion, '2.1.2');
-for (const args of [['validate', manifestPath], ['pack', directory, archive], ['info', archive]]) {
-  execFileSync(process.execPath, [tool, ...args], { cwd: directory, stdio: 'inherit', timeout: 120000 });
-}
+// Consume the official versioned schema as data; never execute the vulnerable packaging CLI.
+const schemaBytes = fs.readFileSync(schemaFile);
+assert.ok(schemaBytes.length < 1024 * 1024);
+const schema = JSON.parse(schemaBytes.toString('utf8'));
+const require = createRequire(import.meta.url);
+const sdk = createRequire(require.resolve('@modelcontextprotocol/sdk/server/mcp.js'));
+const Validator = schema.$schema?.includes('draft-07') ? sdk('ajv').default : sdk('ajv/dist/2020').default;
+const ajv = new Validator({ strict: false, allErrors: true });
+sdk('ajv-formats').default(ajv);
+const validate = ajv.compile(schema);
+assert.ok(validate(manifest), ajv.errorsText(validate.errors));
+const schemaSha256 = createHash('sha256').update(schemaBytes).digest('hex');
+// MCPB is a ZIP containing the manifest and local server files. Use the standard library
+// instead of executing the official CLI's currently vulnerable dependency graph.
+const pack = (output) => execFileSync('python3', ['-c', String.raw`
+import os, stat, sys, zipfile
+from pathlib import Path
+source, output = map(Path, sys.argv[1:])
+with zipfile.ZipFile(output, 'x', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    for file in sorted(source.rglob('*'), key=lambda p:p.relative_to(source).as_posix()):
+        relative = file.relative_to(source)
+        if not file.is_file() or any(part in {'.bin', '.cache', '.DS_Store'} for part in relative.parts):
+            continue
+        assert not file.is_symlink()
+        info = zipfile.ZipInfo(relative.as_posix(), (1980,1,1,0,0,0))
+        info.create_system = 3
+        info.external_attr = (stat.S_IFREG | (0o755 if relative.as_posix() == 'server/bin/alexa-cli.js' else 0o644)) << 16
+        info.compress_type = zipfile.ZIP_DEFLATED
+        z.writestr(info, file.read_bytes(), compresslevel=9)
+`, directory, output], { stdio: 'inherit', timeout: 120000 });
+pack(archive);
+const repeated = archive + '.repeated';
+pack(repeated);
+assert.equal(createHash('sha256').update(fs.readFileSync(archive)).digest('hex'), createHash('sha256').update(fs.readFileSync(repeated)).digest('hex'));
+fs.rmSync(repeated);
 const digest = createHash('sha256').update(fs.readFileSync(archive)).digest('hex');
 // Standard-library ZIP inspection; reject traversal, duplicates, links, excessive expansion.
 // No host or arbitrary scripts execute during extraction.
@@ -64,6 +95,6 @@ try {
   assert.match(JSON.stringify(denied.content), /FORBIDDEN/);
   assert.equal(fs.existsSync(config), false);
 } finally { await client.close(); }
-log(JSON.stringify({kind:'mcpb_archive_evidence', version:manifest.version, toolVersion, sha256:digest,
-  bytes:fs.statSync(archive).size, archive:'official pack', extractedLaunch:'passed', signed:false,
+log(JSON.stringify({kind:'mcpb_archive_evidence', version:manifest.version, officialSchemaVersion:'0.3 / 2.1.2', schemaSha256, sha256:digest,
+  bytes:fs.statSync(archive).size, archive:'deterministic ZIP, official schema validated', extractedLaunch:'passed', signed:false,
   realHost:'not tested', publication:false}));

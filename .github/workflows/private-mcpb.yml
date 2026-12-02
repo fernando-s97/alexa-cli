@@ -22,22 +22,18 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --ignore-scripts
-      - name: Provision isolated audited packaging tool (preflight)
+      - name: Fetch only official versioned MCPB schema as data
         shell: bash
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/mcpb-tool"
           mkdir "$work"
-          printf '%s\n' '{"name":"private-mcpb-tool","private":true,"version":"0.0.0","dependencies":{"@anthropic-ai/mcpb":"2.1.2"}}' > "$work/package.json"
           cd "$work"
-          npm install --package-lock-only --ignore-scripts --no-fund
-          node -e 'const l=require("./package-lock.json");for(const p of Object.values(l.packages)){if(p.resolved){const u=new URL(p.resolved);if(u.origin!=="https://registry.npmjs.org"||u.username||u.password||u.search||u.hash)throw Error("Unexpected packaging-tool registry");}}'
-          npm ci --ignore-scripts --no-fund
-          npm audit --audit-level=high
-          npm audit signatures
-          sha256sum package-lock.json
-          # Review-only sanitized graph evidence. No lock or archive artifact uploaded.
-          node -e 'const l=require("./package-lock.json"); console.log(JSON.stringify({kind:"mcpb_tool_graph",packages:Object.entries(l.packages).map(([p,v])=>({path:p,version:v.version,integrity:v.integrity}))}))'
+          npm pack @anthropic-ai/mcpb@2.1.2 --ignore-scripts --json > pack.json
+          node -e 'const a=require("./pack.json")[0];if(a.name!=="@anthropic-ai/mcpb"||a.version!=="2.1.2"||a.integrity!=="sha512-goRbBC8ySo7SWb7tRzr+tL6FxDc4JPTRCdgfD2omba7freofvjq5rom1lBnYHZHo6Mizs1jAHJeN53aZbDoy8A==")throw Error("Unexpected schema archive integrity");const fs=require("node:fs"),crypto=require("node:crypto");if("sha512-"+crypto.createHash("sha512").update(fs.readFileSync(a.filename)).digest("base64")!==a.integrity)throw Error("Archive integrity mismatch")'
+          tar -xOzf anthropic-ai-mcpb-2.1.2.tgz package/dist/mcpb-manifest-v0.3.schema.json > manifest.schema.json
+          test -s manifest.schema.json
+          sha256sum manifest.schema.json
       - name: Build private distribution and validate actual MCPB archive
         shell: bash
         run: |
@@ -45,6 +41,4 @@ jobs:
           export ALEXA_PRIVATE_ARTIFACT_DIR="$RUNNER_TEMP/alexa-private"
           trap 'rm -rf "$ALEXA_PRIVATE_ARTIFACT_DIR" "$RUNNER_TEMP/mcpb-tool" "$RUNNER_TEMP/mcpb-extracted"' EXIT
           npm run package:verify
-          tool="$RUNNER_TEMP/mcpb-tool/node_modules/@anthropic-ai/mcpb"
-          entry="$(node -e 'const p=require(process.argv[1]+"/package.json"); process.stdout.write(require("node:path").join(process.argv[1],typeof p.bin==="string"?p.bin:p.bin.mcpb))' "$tool")"
-          node scripts/verify-mcpb.mjs "$ALEXA_PRIVATE_ARTIFACT_DIR" "$entry" "$RUNNER_TEMP/mcpb-extracted"
+          node scripts/verify-mcpb.mjs "$ALEXA_PRIVATE_ARTIFACT_DIR" "$RUNNER_TEMP/mcpb-tool/manifest.schema.json" "$RUNNER_TEMP/mcpb-extracted"
