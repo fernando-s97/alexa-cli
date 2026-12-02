@@ -350,7 +350,7 @@ void test('executable suppresses untrusted upstream diagnostics and keeps JSON s
     const result = spawnSync(process.execPath, [
       '-r', path.join(ROOT, 'dist/test/fake-alexa-preload.js'),
       path.join(ROOT, 'bin/alexa-cli.js'), '--config', fixture.location, 'getDevices',
-    ], { env: process.env, encoding: 'utf8', timeout: 30000 });
+    ], { env: { ...process.env, ALEXA_PERMISSIONS: 'devices:read' }, encoding: 'utf8', timeout: 30000 });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), { method: 'getDevices' });
     assert.doesNotMatch(result.stdout + result.stderr, /SETUP-DIRECT|SPLIT-SECRET|SETUP-WARN/);
