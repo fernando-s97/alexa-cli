@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { stageHostManifests } from './host-manifests.mjs';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -150,6 +151,28 @@ try {
     cwd: consumer, env: { ...cleanEnv, ALEXA_TEST_INSTALLED_ENTRY: entry, ALEXA_TEST_INSTALLED_CWD: consumer },
     stdio: 'inherit', timeout: 180000,
   });
+  const hosts = path.join(temporary, 'host-staging');
+  const manifests = stageHostManifests(hosts, installed, pkg.version, pkg.engines.node);
+  // Resolve only the documented host tokens against the isolated staging root.
+  // This tests local stdio launch, not the real host's expansion implementation/UI.
+  for (const host of ['openai', 'claude', 'antigravity', 'mcpb']) {
+    const directory = path.join(hosts, host);
+    const candidate = host === 'mcpb' ? manifests.mcpb['manifest.json'].server.mcp_config :
+      manifests[host][host === 'openai' ? 'mcp.json' : host === 'claude' ? '.mcp.json' : 'mcp_config.json'].mcpServers.alexa;
+    const args = candidate.args.map(arg => arg.replace(/^\$\{(?:PLUGIN_ROOT|CLAUDE_PLUGIN_ROOT|__dirname)\}/, directory));
+    assert.equal(path.normalize(args[0]), path.join(directory, 'server/bin/alexa-cli.js'));
+    const client = new Client({ name: 'private-host-launch-fixture', version: '1' });
+    const transport = new StdioClientTransport({ command: process.execPath, args, cwd: directory,
+      env: { ...cliEnv, ALEXA_PERMISSIONS: '' }, stderr: 'pipe' });
+    try {
+      await client.connect(transport);
+      const list = await client.listTools();
+      assert.ok(list.tools.some(tool => tool.name === 'login'));
+      const denied = await client.callTool({ name: 'getDevices' });
+      assert.equal(denied.isError, true);
+      assert.match(JSON.stringify(denied.content), /FORBIDDEN/);
+    } finally { await client.close(); }
+  }
   npm(consumer, ['uninstall', '--offline', '--cache', emptyCache, '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', pkg.name]);
   assert.equal(fs.existsSync(installed), false);
   assert.equal(fs.existsSync(shim), false);
@@ -157,5 +180,5 @@ try {
     platform: process.platform, arch: process.arch, sha256: digest, integrity: a.integrity, bytes: a.size,
     unpackedBytes: a.unpackedSize, files: a.files.length, runtimePackages: staged.size,
     missingLicenseFileReview: [...staged.values()].filter(value => !value.licenseFiles.length).length,
-    repeatedPack: 'identical', offlineInstall: 'passed', cli: 'passed', stdioMcp: 'passed', installedDiagnostics: 'passed', uninstall: 'passed' }));
+    repeatedPack: 'identical', offlineInstall: 'passed', cli: 'passed', stdioMcp: 'passed', installedDiagnostics: 'passed', stagedHostLaunch: 'passed', uninstall: 'passed' }));
 } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
