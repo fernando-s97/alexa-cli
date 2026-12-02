@@ -25,6 +25,8 @@ export type LoginStage = 'configuration' | 'baseline_read' | 'browser' | 'candid
 export type LoginReason = 'operation_failed' | 'readback_unavailable' | 'readback_missing' |
   'readback_invalid' | 'readback_mismatch' | 'cleanup_failed';
 
+export type WriteDisposition = 'acknowledged' | 'uncertain' | 'not_dispatched' | 'unknown';
+
 export type LoginDiagnostic = Readonly<{
   schemaVersion: 1;
   id: string;
@@ -33,6 +35,7 @@ export type LoginDiagnostic = Readonly<{
   stage: LoginStage;
   reason: LoginReason;
   cause?: CredentialDiagnostic;
+  writeDisposition?: WriteDisposition;
   writeDiagnostic?: CredentialDiagnostic;
 }>;
 

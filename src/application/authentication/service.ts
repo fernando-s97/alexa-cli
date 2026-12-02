@@ -6,7 +6,7 @@ import type { Configuration, ConfigurationRepository, ConfigurationSnapshot } fr
 import { validateStoredRegistration, type RegistrationRecord } from '../credentials/registration';
 import type { CredentialStore } from '../credentials/store';
 import { OperationError, type ErrorCode } from '../../shared/errors';
-import type { CredentialDiagnostic, LoginDiagnostic, LoginStage, LoginReason } from '../../shared/diagnostics';
+import type { CredentialDiagnostic, LoginDiagnostic, LoginStage, LoginReason, WriteDisposition } from '../../shared/diagnostics';
 
 export interface BrowserAttempt {
   readonly url: string;
@@ -32,6 +32,7 @@ export type LoginStatus = {
   diagnostic?: LoginDiagnostic;
   cleanupDiagnostic?: LoginDiagnostic;
   writeDiagnostic?: CredentialDiagnostic;
+  writeDisposition?: WriteDisposition;
 };
 
 interface Attempt {
@@ -43,6 +44,7 @@ interface Attempt {
   diagnostic?: LoginDiagnostic;
   cleanupDiagnostic?: LoginDiagnostic;
   writeDiagnostic?: CredentialDiagnostic;
+  writeDisposition?: WriteDisposition;
   stage: LoginStage;
   stageStartedAt: number;
   controller: AbortController;
@@ -61,7 +63,8 @@ function credentialDetail(error: unknown): CredentialDiagnostic | undefined {
 function loginDetail(attempt: Attempt, reason: LoginReason, cause?: CredentialDiagnostic): LoginDiagnostic {
   return { schemaVersion: 1, id: randomUUID(), component: 'authentication', attemptId: attempt.id,
     stage: attempt.stage, reason, ...(cause ? { cause } : {}),
-    ...(attempt.writeDiagnostic ? { writeDiagnostic: attempt.writeDiagnostic } : {}) };
+    ...(attempt.writeDiagnostic ? { writeDiagnostic: attempt.writeDiagnostic } : {}),
+    ...(attempt.writeDisposition ? { writeDisposition: attempt.writeDisposition } : {}) };
 }
 // Diagnostic IDs and elapsed time are not registration identity.
 function samePersisted(left: Persisted, right: Persisted): boolean {
@@ -121,6 +124,7 @@ function status(attempt: Attempt): LoginStatus {
     ...(attempt.diagnostic ? { diagnostic: attempt.diagnostic } : {}),
     ...(attempt.cleanupDiagnostic ? { cleanupDiagnostic: attempt.cleanupDiagnostic } : {}),
     ...(attempt.writeDiagnostic ? { writeDiagnostic: attempt.writeDiagnostic } : {}),
+    ...(attempt.writeDisposition ? { writeDisposition: attempt.writeDisposition } : {}),
   };
 }
 
@@ -258,11 +262,14 @@ export class AuthenticationService {
         try {
           const result = await store.write(candidate);
           uncertain = result.state === 'uncertain';
+          attempt.writeDisposition = result.state;
           if (result.state === 'uncertain') attempt.writeDiagnostic = result.diagnostic;
         }
         catch (err) {
-          if (err instanceof OperationError && err.code === 'CREDENTIAL_STORE_UNAVAILABLE') throw err;
-          attempt.writeDiagnostic = credentialDetail(err);
+          const cause = credentialDetail(err);
+          attempt.writeDiagnostic = cause;
+          attempt.writeDisposition = cause?.dispatch === 'not_dispatched' ? 'not_dispatched' : 'unknown';
+          if (err instanceof OperationError && err.code === 'CREDENTIAL_STORE_UNAVAILABLE' && cause?.dispatch !== 'possibly_dispatched') throw err;
           uncertain = true;
         }
         if (uncertain) {

@@ -4,11 +4,11 @@ import { defaultPolicy, isKnownPermission, type AuthorizationPolicy, type Transp
 import { AuthExpiredError, OperationError, errorText, isAuthError, type ErrorCode } from '../shared/errors';
 import { redact, redactJson } from '../security/redact';
 import type { AlexaGateway, SessionManager } from './ports';
-import type { Diagnostic } from '../shared/diagnostics';
+import type { Diagnostic, LoginDiagnostic } from '../shared/diagnostics';
 
 export type ExecutionResult =
   | { ok: true; json: string }
-  | { ok: false; kind: 'authentication' | 'operation' | 'forbidden'; code: ErrorCode; message: string; diagnostic?: Diagnostic };
+  | { ok: false; kind: 'authentication' | 'operation' | 'forbidden'; code: ErrorCode; message: string; diagnostic?: Diagnostic; cleanupDiagnostic?: LoginDiagnostic };
 
 export interface OperationExecutor {
   execute(name: string, input: Record<string, unknown>): Promise<ExecutionResult>;
