@@ -20,7 +20,7 @@ flowchart TD
   Commands --> Backend[Consumer-selected external store]
 ```
 
-Bootstrap injects infrastructure into application-owned ports. No service locator, HTTP MCP, provider SDK, default secret backend, credential file, global coordinator or host-specific adapter. CLI and MCP use one operation registry and authorization vocabulary. The user-approved default grants all reviewed capabilities, including configuration writes and login; the policy can be narrowed by trusted embedding. Transport identity is not user identity.
+Bootstrap injects infrastructure into application-owned ports. No service locator, HTTP MCP, provider SDK, default secret backend, credential file, global coordinator or host-specific adapter. CLI and MCP use one operation registry and authorization vocabulary. The public-readiness policy supersedes the prior permissive baseline: default local inspection only, explicit launch grants for operational capabilities, isolated configuration-only mode; see the WP7 threat model. Trusted embedding may inject its own policy. Transport identity is not user identity.
 
 ## Operation and login lifecycle
 

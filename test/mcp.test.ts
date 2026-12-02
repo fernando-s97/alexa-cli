@@ -103,6 +103,7 @@ void test('overlapping stdio tool calls keep every response on stdout', async ()
       env: {
         ...process.env,
         ALEXA_DIAGNOSTICS: 'debug',
+        ALEXA_PERMISSIONS: 'devices:read,account:read',
       },
     },
   );
@@ -187,7 +188,8 @@ void test('overlapping stdio tool calls keep every response on stdout', async ()
 });
 
 async function connect(deps: Dependencies, policy?: AuthorizationPolicy, options?: FixtureRuntimeOptions): Promise<{ client: Client; close: () => Promise<void> }> {
-  const server = createMcpServer(deps, { ...(options ?? fixtureOptions(deps)), policy });
+  const resolved = options ?? fixtureOptions(deps);
+  const server = createMcpServer(deps, { ...resolved, policy: policy ?? resolved.policy });
   const client = new Client({ name: 'alexa-cli-test', version: '0.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);

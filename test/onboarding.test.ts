@@ -14,7 +14,7 @@ void test('executable setup, browser callback and read-only CLI operation use ex
   const fixture = provisionFixture(false, false);
   const call = (args: string[], input?: string, fail = false) => spawnSync(process.execPath,
     ['-r', preload, entry, '--config', fixture.location, ...args],
-    { cwd: ROOT, env: { ...process.env, ...(fail ? { ALEXA_TEST_LOGIN_FAIL: '1' } : {}) }, input, encoding: 'utf8', timeout: 30000 });
+    { cwd: ROOT, env: { ...process.env, ALEXA_PERMISSIONS: args[0] === 'setup' ? 'config:write' : args[0] === 'login' ? 'auth:login' : 'devices:read', ...(fail ? { ALEXA_TEST_LOGIN_FAIL: '1' } : {}) }, input, encoding: 'utf8', timeout: 30000 });
   try {
     const setup = call(['setup'], JSON.stringify(fixture.configuration));
     assert.equal(setup.status, 0, setup.stderr);
@@ -43,7 +43,7 @@ void test('executable stdio MCP discovers and authenticates against external com
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: ['-r', preload, entry, '--mcp', '--config', fixture.location],
-    cwd: ROOT, env, stderr: 'pipe',
+    cwd: ROOT, env: { ...env, ALEXA_PERMISSIONS: 'auth:login,devices:read' }, stderr: 'pipe',
   });
   const client = new Client({ name: 'onboarding-mcp-fixture', version: '0.0.0' });
   try {
@@ -80,10 +80,10 @@ void test('independent CLI and running MCP share authoritative configuration and
   const fixture = provisionFixture(true, false);
   const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
   // A former registration ingress must not silently bypass the configured store.
-  const obsolete = { ...env, ALEXA_REGISTRATION: JSON.stringify({ localCookie: 'session=synthetic; csrf=synthetic', csrf: 'synthetic' }) };
+  const obsolete = { ...env, ALEXA_PERMISSIONS: 'auth:login,devices:read', ALEXA_REGISTRATION: JSON.stringify({ localCookie: 'session=synthetic; csrf=synthetic', csrf: 'synthetic' }) };
   const cli = (args: string[], input?: string) => spawnSync(process.execPath,
     ['-r', preload, entry, '--config', fixture.location, ...args],
-    { cwd: ROOT, env: obsolete, input, encoding: 'utf8', timeout: 30000 });
+    { cwd: ROOT, env: { ...obsolete, ...(args[0] === 'config' && args[1] === 'update' ? { ALEXA_PERMISSIONS: 'config:write' } : {}) }, input, encoding: 'utf8', timeout: 30000 });
   const client = new Client({ name: 'shared-store-fixture', version: '1' });
   const transport = new StdioClientTransport({
     command: process.execPath, args: ['-r', preload, entry, '--mcp', '--config', fixture.location],

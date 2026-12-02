@@ -3,6 +3,7 @@ export const PERMISSIONS = [
   'config:read', 'config:write', 'auth:login', 'auth:status', 'auth:cancel',
   'session:read',
   'devices:read',
+  'devices:network-read',
   'devices:write',
   'devices:delete',
   'devices:command',
@@ -24,6 +25,7 @@ export const PERMISSIONS = [
   'smart-home:read',
   'smart-home:write',
   'smart-home:delete',
+  'smart-home:delete-all',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -44,11 +46,31 @@ export interface AuthorizationPolicy {
 
 const knownPermissions: ReadonlySet<Permission> = new Set(PERMISSIONS);
 
-// All reviewed capabilities are granted equally to CLI and MCP by default.
-// Unknown or missing permissions fail closed even if a custom policy allows them.
-export const defaultPolicy: AuthorizationPolicy = {
-  allows: (permission) => knownPermissions.has(permission),
-};
+const defaultPermissions: readonly Permission[] = ['config:read', 'auth:status'];
+function grant(permissions: readonly Permission[]): AuthorizationPolicy {
+  const allowed = new Set(permissions);
+  return { allows: permission => knownPermissions.has(permission) && allowed.has(permission) };
+}
+
+/** Discovery is stable; invocation is denied unless explicitly granted by the local operator. */
+export const defaultPolicy: AuthorizationPolicy = grant(defaultPermissions);
+
+/**
+ * Launch-time only. No wildcard, transport identity or permission supplied by a tool input.
+ * Configuration mode cannot execute credential commands or Alexa operations.
+ * Malformed/unknown/mixed configuration grants deny everything.
+ */
+export function createLaunchPolicy(value: unknown): AuthorizationPolicy {
+  if (value === undefined || value === '') return defaultPolicy;
+  if (typeof value !== 'string' || value.length > 2048) return grant([]);
+  const names = value.split(',');
+  if (names.some(name => !knownPermissions.has(name as Permission)) || new Set(names).size !== names.length) return grant([]);
+  const permissions = names as Permission[];
+  if (permissions.includes('config:write')) {
+    return permissions.length === 1 ? grant(['config:read', 'config:write']) : grant([]);
+  }
+  return grant([...defaultPermissions, ...permissions]);
+}
 
 export function isKnownPermission(permission: Permission): boolean {
   return knownPermissions.has(permission);

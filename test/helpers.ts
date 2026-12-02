@@ -7,7 +7,7 @@ import type { RuntimeOptions } from '../src/bootstrap/runtime';
 import type { Configuration, ConfigurationRepository, ConfigurationSnapshot } from '../src/application/configuration/contract';
 import type { RegistrationRecord } from '../src/application/credentials/registration';
 import type { CredentialStore } from '../src/application/credentials/store';
-import type { AuthorizationPolicy } from '../src/security/authorization';
+import { isKnownPermission, type AuthorizationPolicy } from '../src/security/authorization';
 import { OperationError } from '../src/shared/errors';
 import type { AlexaCookieApi, AlexaSession, Dependencies } from '../src/infrastructure/alexa/types';
 
@@ -206,6 +206,8 @@ export function createHarness(options?: {
 }
 
 
+export const fixturePolicy: AuthorizationPolicy = { allows: permission => isKnownPermission(permission) };
+
 export type FixtureRuntimeOptions = Omit<RuntimeOptions, 'transport' | 'configPath'>;
 const fixtureByDependencies = new WeakMap<Dependencies, FixtureRuntimeOptions>();
 
@@ -244,7 +246,7 @@ function memoryRuntime(configuration: Configuration | null, initial: Registratio
     },
     async write(registration) { value = registration; return { state: 'acknowledged' }; },
   };
-  return { options: { repository, store: () => store }, setRegistration(next: typeof value) { value = next; } };
+  return { options: { repository, store: () => store, policy: fixturePolicy }, setRegistration(next: typeof value) { value = next; } };
 }
 
 export function fixtureOptions(deps: Dependencies): FixtureRuntimeOptions {
@@ -255,7 +257,7 @@ export function fixtureOptions(deps: Dependencies): FixtureRuntimeOptions {
 
 export async function runFixture(argv: readonly string[], deps: Dependencies, policy?: AuthorizationPolicy): Promise<number> {
   const { run } = await import('../src/adapters/cli/run.js');
-  return run(argv, deps, { ...fixtureOptions(deps), policy });
+  return run(argv, deps, { ...fixtureOptions(deps), policy: policy ?? fixturePolicy });
 }
 
 /** Test-only compatible external command backend; no application credential file. */

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createApplicationRuntime } from '../src/bootstrap/runtime';
-import { defaultPolicy, isKnownPermission, type AuthorizationPolicy } from '../src/security/authorization';
+import { defaultPolicy, createLaunchPolicy, isKnownPermission, type AuthorizationPolicy } from '../src/security/authorization';
 import { COMMANDS } from '../src/application/operations/catalog';
 import { createHarness, installNetworkGuard, runFixture as run, fixtureConfiguration } from './helpers';
 
@@ -61,13 +61,13 @@ void test('shared executor invalidates an authenticated session after rejection 
   await executor.shutdown();
 });
 
-void test('all reviewed catalog operations have known permissions and equal default exposure', () => {
+void test('all reviewed catalog operations have known permissions, equal discovery and denied default access', () => {
   for (const operation of COMMANDS) {
     assert.equal(operation.access.authentication, 'required', operation.name);
     assert.equal(isKnownPermission(operation.access.permission), true, operation.name);
     for (const transport of ['cli', 'mcp'] as const) {
       assert.equal(operation.exposure[transport], true, operation.name);
-      assert.equal(defaultPolicy.allows(operation.access.permission, { transport }, {}), true, operation.name);
+      assert.equal(defaultPolicy.allows(operation.access.permission, { transport }, {}), false, operation.name);
     }
   }
 });
@@ -149,4 +149,52 @@ void test('untrusted bearer API endpoint is rejected before prepare or operation
   }));
   assert.equal(await run(['getDevices'], harness.deps), 1);
   assert.equal(harness.fake.calls.some(call => call.name === 'prepare' || call.name === 'getDevices'), false);
+});
+
+
+void test('launch grants are explicit, equal across transports and fail closed on malformed or mixed configuration mode', () => {
+  for (const transport of ['cli', 'mcp'] as const) {
+    const context = { transport };
+    assert.equal(defaultPolicy.allows('config:read', context, {}), true);
+    assert.equal(defaultPolicy.allows('auth:status', context, {}), true);
+    for (const bad of ['*', 'devices:read,unknown', 'devices:read,', 'config:write,devices:read', 'devices:read,devices:read']) {
+      const policy = createLaunchPolicy(bad);
+      assert.equal(policy.allows('config:read', context, {}), false);
+      assert.equal(policy.allows('devices:read', context, {}), false);
+    }
+    const config = createLaunchPolicy('config:write');
+    assert.equal(config.allows('config:write', context, {}), true);
+    assert.equal(config.allows('auth:status', context, {}), false);
+    assert.equal(config.allows('auth:login', context, {}), false);
+    const normal = createLaunchPolicy('devices:read,smart-home:delete');
+    assert.equal(normal.allows('devices:read', context, {}), true);
+    assert.equal(normal.allows('devices:network-read', context, {}), false);
+    assert.equal(normal.allows('smart-home:delete-all', context, {}), false);
+    assert.equal(normal.allows('config:write', context, {}), false);
+  }
+});
+
+void test('untrusted operations cannot resolve a configuration or credential store on either transport', async () => {
+  for (const transport of ['cli', 'mcp'] as const) {
+    const harness = createHarness();
+    let reads = 0, stores = 0, writes = 0;
+    const repository = harness.runtimeOptions.repository!;
+    const executor = createApplicationRuntime(harness.deps, { ...harness.runtimeOptions, policy: undefined, transport,
+      repository: { ...repository, async read() { reads++; return repository.read(); },
+        async create(configuration) { writes++; return repository.create(configuration); } },
+      store: config => { stores++; return harness.runtimeOptions.store!(config); } });
+    try {
+      for (const [name, input] of [
+        ['getDevices', {}], ['deleteAllSmarthomeDevices', {}], ['login', {}],
+        ['setup', { configuration: fixtureConfiguration() }],
+        ['sendTextMessage', { conversationId: 'fixture', text: 'fixture' }],
+      ] as const) {
+        const result = await executor.execute(name, input);
+        assert.equal(result.ok, false);
+        if (!result.ok) assert.equal(result.code, 'FORBIDDEN');
+      }
+      assert.deepEqual({ reads, stores, writes }, { reads: 0, stores: 0, writes: 0 });
+      assert.deepEqual(harness.fake.calls, []);
+    } finally { await executor.shutdown(); }
+  }
 });

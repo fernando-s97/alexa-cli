@@ -11,7 +11,7 @@ import type { Configuration, ConfigurationRepository, ConfigurationSnapshot } fr
 import type { RegistrationRecord } from '../src/application/credentials/registration';
 import type { CredentialStore } from '../src/application/credentials/store';
 import { OperationError } from '../src/shared/errors';
-import { createHarness, installNetworkGuard, REFRESH_SENTINEL, registration } from './helpers';
+import { createHarness, installNetworkGuard, REFRESH_SENTINEL, registration, fixturePolicy } from './helpers';
 
 installNetworkGuard();
 const configuration: Configuration = { schemaVersion: 1, amazon: { region: 'amazon.com.br', language: 'pt-BR' },
@@ -50,7 +50,7 @@ function fixture() {
     const pending = new Promise<unknown>(resolve => { callback = resolve; });
     return { url: 'http://127.0.0.1:8080/', registration: pending, async close() { closes++; } };
   } };
-  return { repo, options: { repository: repo, store: () => store, browser },
+  return { repo, options: { repository: repo, store: () => store, browser, policy: fixturePolicy },
     counts: () => ({ reads, writes, configReads, configWrites, begins, closes }),
     complete: () => callback(registration()),
     seed: async () => { await repo.create(configuration); credential = registration(); },
