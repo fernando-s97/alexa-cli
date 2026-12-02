@@ -1,0 +1,42 @@
+name: Dependency notice evidence
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/dependency-notice-evidence.yml'
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - name: Inspect exact public npm dependency license material
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import crypto from 'node:crypto';
+          for(const name of ['bufferhelper','cookie-signature','https','isarray']){
+            const dir=path.join('node_modules',name);
+            const p=JSON.parse(fs.readFileSync(path.join(dir,'package.json'),'utf8'));
+            console.log(JSON.stringify({name,version:p.version,license:p.license,repository:p.repository,author:p.author,gitHead:p.gitHead,files:fs.readdirSync(dir)}));
+            for(const file of fs.readdirSync(dir)){
+              if(!/^(?:readme|licen[cs]e|copying|notice|index\.js)/i.test(file))continue;
+              const location=path.join(dir,file);
+              if(!fs.statSync(location).isFile())continue;
+              const bytes=fs.readFileSync(location);
+              if(bytes.length>64000)continue;
+              const content=bytes.toString('utf8');
+              const match=content.search(/(?:Permission is hereby granted|Permission to use, copy|Copyright\s*(?:\(c\)|©)|##? License|@license)/i);
+              if(match>=0) console.log(JSON.stringify({name,file,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),excerpt:content.slice(Math.max(0,match-120),match+2800)}));
+            }
+          }
+          JS
