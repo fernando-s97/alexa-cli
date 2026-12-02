@@ -14,5 +14,5 @@ const recovery: Partial<Record<ErrorCode, { operation: string; retrySafe: boolea
 };
 export function errorPayload(result: Extract<ExecutionResult, { ok: false }>) {
   const recover = recovery[result.code];
-  return { error: { code: result.code, message: result.message, ...(recover ? { recovery: recover } : {}), ...(result.diagnostic ? { diagnostic: result.diagnostic } : {}) } };
+  return { error: { code: result.code, message: result.message, ...(recover ? { recovery: recover } : {}), ...(result.diagnostic ? { diagnostic: result.diagnostic } : {}), ...(result.cleanupDiagnostic ? { cleanupDiagnostic: result.cleanupDiagnostic } : {}) } };
 }
