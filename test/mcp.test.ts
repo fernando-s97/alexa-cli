@@ -250,6 +250,11 @@ void test('MCP publishes output schema and conservative effects and returns stru
     const read = tools.find(tool => tool.name === 'getDevices');
     const write = tools.find(tool => tool.name === 'sendSequenceCommand');
     assert.equal(read?.annotations?.readOnlyHint, true);
+    assert.equal(read?.annotations?.idempotentHint, false);
+    assert.match(read?.description ?? '', /devices:read/);
+    const network = tools.tools.find(tool => tool.name === 'getDeviceWifiDetails');
+    assert.equal(network?.annotations?.readOnlyHint, true);
+    assert.match(network?.description ?? '', /private network details/);
     assert.equal(write?.annotations?.readOnlyHint, false);
     assert.equal(write?.annotations?.destructiveHint, true);
     assert.equal(write?.annotations?.idempotentHint, false);

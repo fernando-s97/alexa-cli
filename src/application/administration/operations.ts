@@ -25,12 +25,12 @@ function spec(name: AdminName, description: string, permission: Permission, shap
     effects: { readOnlyHint: readOnly, destructiveHint: !readOnly, idempotentHint: readOnly, openWorldHint: openWorld } };
 }
 export const ADMIN_COMMANDS = [
-  spec('setup', 'Create a complete nonsecret configuration; never overwrite an existing one.', 'config:write', { configuration: configurationInput }, false, false),
+  spec('setup', 'Create a complete nonsecret configuration; never overwrite an existing one. Trusted operator configuration-only launch required; do not grant this capability to an untrusted agent.', 'config:write', { configuration: configurationInput }, false, false),
   spec('get_config_status', 'Read configuration validity and revision without executing credential commands.', 'config:read', {}, true, false),
   spec('validate_config', 'Validate a complete nonsecret configuration without persisting it.', 'config:read', { configuration: configurationInput }, true, false),
-  spec('configure', 'Conditionally replace configuration using the current revision.', 'config:write', { expectedRevision: id, configuration: configurationInput }, false, false),
-  spec('login', 'Start explicit browser authentication and return temporary loopback URL and attempt ID.', 'auth:login', {}, false, true),
-  spec('get_auth_status', 'Read credential/session readiness or the state of a local login attempt.', 'auth:status', { attemptId: id.optional() }, true, true),
+  spec('configure', 'Conditionally replace nonsecret configuration using the current revision. Trusted operator configuration-only launch required; configured commands can execute code later.', 'config:write', { expectedRevision: id, configuration: configurationInput }, false, false),
+  spec('login', 'Start explicit browser authentication only at the operator's request; return temporary loopback URL and attempt ID. Open privately, poll get_auth_status, and do not repeat a possibly dispatched write.', 'auth:login', {}, false, true),
+  spec('get_auth_status', 'Read credential/session readiness or the state of a local login attempt. Without an attempt ID, executes the trusted configured reader; does not write or log in.', 'auth:status', { attemptId: id.optional() }, true, true),
   spec('cancel_login', 'Cancel a local login attempt before dispatch; reconcile any already-dispatched write.', 'auth:cancel', { attemptId: id }, false, false),
 ] as const;
 export const ADMIN_BY_NAME: ReadonlyMap<string, AdminSpec> = new Map(ADMIN_COMMANDS.map(item => [item.name, item]));
