@@ -99,7 +99,7 @@ CLI command names and MCP tool names below are identical.
 | `getHomeGroup` | `account:read` | None |
 | `getDevicePreferences` | `devices:read` | `--serialOrName <jsonish>?` |
 | `setDevicePreferences` | `devices:write` | `--serialOrName <jsonish>`, `--preferences <json>` |
-| `getDeviceWifiDetails` | `devices:read` | `--serialOrName <jsonish>` |
+| `getDeviceWifiDetails` | `devices:network-read` | `--serialOrName <jsonish>` |
 | `getAllDeviceVolumes` | `devices:read` | None |
 | `getSmarthomeDevices` | `smart-home:read` | None |
 | `getSmarthomeDevicesV2` | `smart-home:read` | None |
@@ -112,7 +112,7 @@ CLI command names and MCP tool names below are identical.
 | `deleteSmarthomeDevice` | `smart-home:delete` | `--smarthomeDevice <jsonish>` |
 | `setEnablementForSmarthomeDevice` | `smart-home:write` | `--smarthomeDevice <jsonish>`, `--enabled <boolean>` |
 | `deleteSmarthomeGroup` | `smart-home:delete` | `--smarthomeGroup <jsonish>` |
-| `deleteAllSmarthomeDevices` | `smart-home:delete` | None |
+| `deleteAllSmarthomeDevices` | `smart-home:delete-all` | None |
 | `discoverSmarthomeDevice` | `smart-home:write` | None |
 | `querySmarthomeDevices` | `smart-home:read` | `--toQuery <json>`, `--entityType <text>?`, `--maxTimeout <number>?` |
 | `executeSmarthomeDeviceAction` | `smart-home:write` | `--entityIds <json>`, `--parameters <json>`, `--entityType <text>` |
