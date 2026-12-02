@@ -12,7 +12,7 @@ Authoritative design: [ADR 0002](adr/0002-configuration-and-authentication.md). 
 
 ## Reproduction
 
-Use the exact Node version in .nvmrc (24.22.3). Run npm ci --ignore-scripts, node scripts/verify-upstream.mjs, npm run lint, npm run typecheck, npm test, npm audit --audit-level=high. See [supply-chain evidence](supply-chain.md) for additional signature and SBOM checks. CI covers Linux, macOS and Windows. Platform-specific tests skip only where inapplicable. No dependency change is required for V1.
+For reference-runtime CI reproduction, use the exact Node version in .nvmrc (22.23.5). The package declares >=22.13.0; non-reference versions are best effort. Run npm ci --ignore-scripts, node scripts/verify-upstream.mjs, npm run lint, npm run typecheck, npm test, npm audit --audit-level=high. See [supply-chain evidence](supply-chain.md) for additional signature and SBOM checks. CI covers Linux, macOS and Windows. Platform-specific tests skip only where inapplicable. No dependency change is required for V1.
 
 Tests must not access the real Amazon network or real credentials. Executable onboarding exercises the built application and a synthetic external command backend and browser callback, not the consumer's actual provider. A cross-process fixture checks that CLI login and config replacement are observed by a running MCP instance, including missing credentials, revocation, re-login and rejection of obsolete credential ingress. A passing CI is evidence for that commit only, not subsequent changes, upstream API stability or host-specific certification.
 

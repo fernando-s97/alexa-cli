@@ -20,6 +20,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Verify exact reference runtime in CI
+        run: node -e "if (process.versions.node !== require('node:fs').readFileSync('.nvmrc', 'utf8').trim()) process.exit(1)"
       - name: Verify npm-generated lockfile during compiler migration
         run: |
           npm install --package-lock-only --ignore-scripts
@@ -52,6 +54,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Verify exact reference runtime in CI
+        run: node -e "if (process.versions.node !== require('node:fs').readFileSync('.nvmrc', 'utf8').trim()) process.exit(1)"
       - run: npm ci --ignore-scripts
       - run: node scripts/verify-upstream.mjs
       - run: npm run lint

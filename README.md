@@ -4,7 +4,7 @@ Local-first V1 application for Amazon Alexa. CLI and MCP stdio share configurati
 
 ## Install
 
-Use the exact Node version in `.nvmrc` (currently 24.22.3). Clone the repository, then:
+The reference runtime for development, CI and support is Node.js 22.23.5 (see `.nvmrc`). The package declares Node.js >=22.13.0 as an advisory compatibility floor; other versions are best effort and are not certified. Use a security-patched runtime. The project does not impose engine-strict. Consumer npm settings and dependencies may still restrict installation. For reproducible development, use the exact reference runtime. Clone the repository, then:
 
 ```sh
 npm ci --ignore-scripts

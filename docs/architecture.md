@@ -76,4 +76,4 @@ The pinned upstream httpsGetCall wrapper suppresses automatic 503/throttling ret
 
 ## Verification and recovery
 
-[QA](qa.md), [WP1](wp1-configuration-credentials.md), [WP2](wp2-authentication-sessions.md), [consumer acceptance](wp5-consumer-acceptance.md). Exact Node 24.22.3, Linux/macOS/Windows. A source rollback must restore the matching lockfile and rebuild; stop running processes first. Rollback cannot undo an already-dispatched Alexa operation or external credential write. No earlier public contract or migration shim is required. No release or deployment is implied.
+[QA](qa.md), [WP1](wp1-configuration-credentials.md), [WP2](wp2-authentication-sessions.md), [consumer acceptance](wp5-consumer-acceptance.md). Exact reference Node 22.23.5, Linux/macOS/Windows; advisory minimum >=22.13.0, other versions best effort (ADR 0001 / issue #26). A source rollback must restore the matching lockfile and rebuild; stop running processes first. Rollback cannot undo an already-dispatched Alexa operation or external credential write. No earlier public contract or migration shim is required. No release or deployment is implied.

@@ -32,7 +32,7 @@ updates:
           - typescript-eslint
           - typescript-native
           - "@types/node"
-    # Runtime is explicitly pinned to Node 24. Review a new major together with .nvmrc.
+    # Node typings track the Node 22 reference major. Review a new major with the runtime policy.
     ignore:
       # TypeScript 6 provides the supported ESLint compiler API; revisit when
       # typescript-eslint supports the stable native API. Native compiler bumps are separate.
@@ -41,7 +41,7 @@ updates:
           - ">=7.0.0"
       - dependency-name: "@types/node"
         versions:
-          - ">=25.0.0"
+          - ">=23.0.0"
   - package-ecosystem: github-actions
     directory: /
     schedule:
