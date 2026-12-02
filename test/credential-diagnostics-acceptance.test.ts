@@ -8,7 +8,8 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ROOT, provisionFixture, COOKIE_SENTINEL, REFRESH_SENTINEL } from './helpers';
 import type { LoginDiagnostic, CredentialDiagnostic } from '../src/shared/diagnostics';
 
-const entry = path.join(ROOT, 'bin/alexa-cli.js');
+const entry = process.env.ALEXA_TEST_INSTALLED_ENTRY ?? path.join(ROOT, 'bin/alexa-cli.js');
+const executionCwd = process.env.ALEXA_TEST_INSTALLED_CWD ?? ROOT;
 const preload = path.join(ROOT, 'dist/test/onboarding-preload.js');
 const privateOutput = 'SYNTHETIC-PRIVATE-PROVIDER-OUTPUT';
 type Mode = 'reader-timeout' | 'reader-exit' | 'writer-uncertain';
@@ -36,7 +37,7 @@ function setup(mode: Mode) {
   fs.writeFileSync(f.location, JSON.stringify(f.configuration), { mode: 0o600 });
   const env = { ...process.env, ALEXA_DIAGNOSTICS: 'debug', ALEXA_DIAGNOSTICS_FORMAT: 'json', ALEXA_PERMISSIONS: 'auth:login,devices:read' };
   const cli = (args: string[]) => spawnSync(process.execPath, ['-r', preload, entry, '--config', f.location, ...args],
-    { cwd: ROOT, env, encoding: 'utf8', timeout: 50000 });
+    { cwd: executionCwd, env, encoding: 'utf8', timeout: 50000 });
   return { ...f, env, cli, writes: () => fs.readFileSync(count, 'utf8').length };
 }
 function safe(value: string) {
@@ -96,7 +97,7 @@ void test('real stdio MCP: committed write, failing reader, independent read-onl
   const f = setup('reader-exit');
   const env = Object.fromEntries(Object.entries(f.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
   const transport = new StdioClientTransport({ command: process.execPath,
-    args: ['-r', preload, entry, '--mcp', '--config', f.location], cwd: ROOT, env, stderr: 'pipe' });
+    args: ['-r', preload, entry, '--mcp', '--config', f.location], cwd: executionCwd, env, stderr: 'pipe' });
   const client = new Client({ name: 'diagnostic-acceptance', version: '1' });
   let stderr = '';
   try {

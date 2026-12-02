@@ -11,7 +11,8 @@
     "lint": "eslint . --max-warnings 0",
     "typecheck": "node node_modules/typescript-native/bin/tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test dist/test/*.test.js",
-    "watch": "node node_modules/typescript-native/bin/tsc -p tsconfig.json --watch"
+    "watch": "node node_modules/typescript-native/bin/tsc -p tsconfig.json --watch",
+    "package:verify": "npm run build && node scripts/verify-package.mjs"
   },
   "engines": {
     "node": ">=22.13.0"
