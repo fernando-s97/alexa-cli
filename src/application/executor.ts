@@ -4,10 +4,11 @@ import { defaultPolicy, isKnownPermission, type AuthorizationPolicy, type Transp
 import { AuthExpiredError, OperationError, errorText, isAuthError, type ErrorCode } from '../shared/errors';
 import { redact, redactJson } from '../security/redact';
 import type { AlexaGateway, SessionManager } from './ports';
+import type { Diagnostic } from '../shared/diagnostics';
 
 export type ExecutionResult =
   | { ok: true; json: string }
-  | { ok: false; kind: 'authentication' | 'operation' | 'forbidden'; code: ErrorCode; message: string };
+  | { ok: false; kind: 'authentication' | 'operation' | 'forbidden'; code: ErrorCode; message: string; diagnostic?: Diagnostic };
 
 export interface OperationExecutor {
   execute(name: string, input: Record<string, unknown>): Promise<ExecutionResult>;
@@ -55,9 +56,10 @@ export function createExecutor<S>({ transport, policy = defaultPolicy, sessions,
           return { ok: false, kind: 'authentication', code: 'AUTH_EXPIRED', message: 'Authentication expired or invalid' };
         }
         const code = err instanceof OperationError ? err.code : active ? 'UPSTREAM_ERROR' : 'INTERNAL_ERROR';
+        const diagnostic = err instanceof OperationError && err.diagnostic ? { diagnostic: err.diagnostic } : {};
         if (code === 'CREDENTIAL_MISSING' || code === 'CREDENTIAL_INVALID') {
           return { ok: false, kind: 'authentication', code, message: code === 'CREDENTIAL_MISSING'
-            ? 'Credential registration is missing; login is required' : 'Credential registration is invalid; login is required' };
+            ? 'Credential registration is missing; login is required' : 'Credential registration is invalid; login is required', ...diagnostic };
         }
         let detail: string;
         if (err && typeof err === 'object' && !(err instanceof Error)) {
@@ -67,7 +69,7 @@ export function createExecutor<S>({ transport, policy = defaultPolicy, sessions,
             detail = 'Unknown upstream error';
           }
         } else detail = errorText(err);
-        return { ok: false, kind: 'operation', code, message: redact(detail, sessions.knownSecrets()) };
+        return { ok: false, kind: 'operation', code, message: redact(detail, sessions.knownSecrets()), ...diagnostic };
       } finally {
         if (active) sessions.release(active);
       }
