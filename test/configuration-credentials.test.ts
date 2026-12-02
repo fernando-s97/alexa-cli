@@ -295,7 +295,14 @@ void test('write acknowledgement is distinct from uncertain effects; no blind re
   const target = path.join(dir, 'synthetic-store.json');
   const store = new CommandCredentialStore({ read: command('-e', "process.stdout.write(require('node:fs').readFileSync(process.argv[1]));", target),
     write: command('-e', "const fs=require('node:fs');fs.writeFileSync(process.argv[1],fs.readFileSync(0));process.stderr.write('SYNTHETIC-ONLY');process.exit(7);", target) });
-  assert.deepEqual(await store.write(fixtureRegistration), { state: 'uncertain' });
+  const write = await store.write(fixtureRegistration);
+  assert.equal(write.state, 'uncertain');
+  if (write.state !== 'uncertain') assert.fail('expected uncertain write');
+  assert.equal(write.diagnostic?.reason, 'nonzero_exit');
+  assert.equal(write.diagnostic?.exitCode, 7);
+  assert.equal(write.diagnostic?.operation, 'write');
+  assert.equal(write.diagnostic?.dispatch, 'possibly_dispatched');
+  assert.doesNotMatch(JSON.stringify(write), /SYNTHETIC-ONLY|synthetic-store/);
   assert.deepEqual(await store.read(), { state: 'present', registration: fixtureRegistration });
   const absent = new CommandCredentialStore({ read: command(), write: { ...command(), command: path.join(dir, 'not-an-executable') } });
   await assert.rejects(absent.write(fixtureRegistration), hasCode('CREDENTIAL_STORE_UNAVAILABLE'));
@@ -303,4 +310,61 @@ void test('write acknowledgement is distinct from uncertain effects; no blind re
   const aborted = new AbortController();
   aborted.abort();
   await assert.rejects(store.write(fixtureRegistration, aborted.signal), hasCode('CREDENTIAL_STORE_UNAVAILABLE'));
+}));
+
+
+void test('credential subprocess diagnostics distinguish failures without leaking child data', async () => inFixture(async dir => {
+  const cases = [
+    { script: "process.stdout.write('SYNTHETIC-ONLY');", reason: 'invalid_json' },
+    { script: "process.stdout.write('{}');", reason: 'invalid_schema' },
+    { script: "process.stdout.write(Buffer.from([255]));", reason: 'invalid_utf8' },
+    { script: "process.stderr.write('SYNTHETIC-ONLY');process.exit(9);", reason: 'nonzero_exit' },
+    { script: "process.stdout.write('x'.repeat(10000));", reason: 'stdout_limit', maxBytes: 128 },
+    { script: "process.stderr.write('x'.repeat(10000));", reason: 'stderr_limit', maxBytes: 128 },
+    { script: "setInterval(()=>{},1000);", reason: 'timeout', timeoutMs: 200 },
+  ] as const;
+  const ids = new Set<string>();
+  for (const item of cases) {
+    const timeoutMs = 'timeoutMs' in item ? item.timeoutMs : 15000;
+    const maxBytes = 'maxBytes' in item ? item.maxBytes : 1024 * 1024;
+    const store = new CommandCredentialStore({ read: command('-e', item.script), write: command('-e', '') },
+      process.env, { timeoutMs, maxBytes });
+    await assert.rejects(store.read(), (error: unknown) => {
+      assert.ok(error instanceof OperationError);
+      const detail = error.diagnostic;
+      assert.equal(detail?.component, 'credential_store');
+      if (detail?.component !== 'credential_store') assert.fail('missing credential diagnostic');
+      assert.equal(detail.reason, item.reason);
+      assert.equal(detail.operation, 'read');
+      assert.equal(detail.schemaVersion, 1);
+      assert.equal(detail.dispatch, 'possibly_dispatched');
+      assert.equal(detail.timeoutMs, timeoutMs);
+      assert.equal(detail.maxBytes, maxBytes);
+      assert.ok(Number.isSafeInteger(detail.elapsedMs) && detail.elapsedMs >= 0);
+      assert.equal(ids.has(detail.id), false);
+      ids.add(detail.id);
+      if (item.reason === 'nonzero_exit') assert.equal(detail.exitCode, 9);
+      assert.doesNotMatch(JSON.stringify(detail), /SYNTHETIC-ONLY|process\.stdout|process\.stderr/);
+      return true;
+    });
+  }
+  const absent = new CommandCredentialStore({
+    read: { ...command(), command: path.join(dir, 'not-an-executable') }, write: command('-e', ''),
+  });
+  await assert.rejects(absent.read(), (error: unknown) => {
+    assert.ok(error instanceof OperationError && error.diagnostic?.component === 'credential_store');
+    assert.equal(error.diagnostic.reason, 'spawn_failed');
+    assert.equal(error.diagnostic.osCode, 'ENOENT');
+    assert.equal(error.diagnostic.dispatch, 'not_dispatched');
+    assert.doesNotMatch(JSON.stringify(error.diagnostic), /not-an-executable/);
+    return true;
+  });
+  const aborted = new AbortController();
+  aborted.abort();
+  await assert.rejects(absent.read(aborted.signal), (error: unknown) => {
+    assert.ok(error instanceof OperationError && error.diagnostic?.component === 'credential_store');
+    assert.equal(error.diagnostic.reason, 'cancelled');
+    assert.equal(error.diagnostic.dispatch, 'not_dispatched');
+    return true;
+  });
 }));
