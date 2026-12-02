@@ -40,24 +40,26 @@ Use the platform default configuration path, or explicitly select the same absol
 POSIX example (input.json contains the complete nonsecret document):
 ```sh
 alexa-cli config validate < input.json
-alexa-cli setup < input.json
+ALEXA_PERMISSIONS=config:write alexa-cli setup < input.json
 alexa-cli config status
 ```
 
 PowerShell example:
 ```powershell
 Get-Content -Raw input.json | alexa-cli config validate
+$env:ALEXA_PERMISSIONS = 'config:write'
 Get-Content -Raw input.json | alexa-cli setup
+Remove-Item Env:ALEXA_PERMISSIONS
 alexa-cli config status
 ```
 
-To replace the configuration, obtain its current revision from `config status` and pass it to `config update --expected-revision REVISION` with the complete replacement JSON on stdin. Conflicts require reading status again.
+To replace the configuration, launch a separate trusted configuration-only invocation with `ALEXA_PERMISSIONS=config:write`. Obtain its current revision from `config status` and pass it to `config update --expected-revision REVISION` with the complete replacement JSON on stdin. Conflicts require reading status again.
 
 ## Authentication
 
-Run `alexa-cli login` explicitly. Open the temporary loopback URL printed to stderr in a private browser; Amazon may require human interaction. For a remote consumer, arrange private access to the loopback endpoint outside this application. Never expose it publicly. Login prints only safe state after successful verification and persistence. Cancel with Ctrl-C before a write is dispatched; an uncertain dispatched write is reconciled, not blindly repeated.
+Run `ALEXA_PERMISSIONS=auth:login alexa-cli login` explicitly (POSIX; on PowerShell set the environment variable for the invocation and remove it afterward). Open the temporary loopback URL printed to stderr in a private browser; Amazon may require human interaction. For a remote consumer, arrange private access to the loopback endpoint outside this application. Never expose it publicly. Login prints only safe state after successful verification and persistence. Cancel with Ctrl-C before a write is dispatched; an uncertain dispatched write is reconciled, not blindly repeated.
 
-Run `alexa-cli auth status` to inspect state and `alexa-cli getDevices` for a read-only operation. Missing or expired credentials require explicit login. The runtime consults the external store at operation boundaries; MCP does not require a restart after login or rotation.
+Run `alexa-cli auth status` to inspect state and `ALEXA_PERMISSIONS=devices:read alexa-cli getDevices` for a read-only operation. Missing or expired credentials require explicit login. The runtime consults the external store at operation boundaries; MCP does not require a restart after login or rotation.
 
 ## MCP stdio
 
@@ -68,13 +70,20 @@ Configure the consumer with an absolute executable and entry point, for example:
   "mcpServers": {
     "alexa": {
       "command": "/absolute/path/to/node",
-      "args": ["/absolute/path/to/bin/alexa-cli.js", "--mcp", "--config", "/absolute/path/to/config.json"]
+      "args": ["/absolute/path/to/bin/alexa-cli.js", "--mcp", "--config", "/absolute/path/to/config.json"],
+      "env": { "ALEXA_PERMISSIONS": "auth:login,auth:cancel,devices:read" }
     }
   }
 }
 ```
 
-On Windows use JSON-escaped absolute Windows paths. No secret belongs in this configuration. Discovery is stable before setup/authentication. Administrative tools: `setup`, `get_config_status`, `validate_config`, `configure`, `login`, `get_auth_status`, `cancel_login`. MCP login returns an attempt ID and temporary URL; poll `get_auth_status` with `attemptId`, and cancel with `cancel_login` and the same ID. A normal Alexa operation fails safely before configuration and authentication are ready. Successful MCP calls return structured result; errors return JSON text with a code and recovery information.
+On Windows use JSON-escaped absolute Windows paths. No secret belongs in this configuration. Discovery is stable before setup/authentication. Administrative tools remain discoverable: `setup`, `get_config_status`, `validate_config`, `configure`, `login`, `get_auth_status`, `cancel_login`. Invocation requires the applicable permission. Perform setup/update in a trusted configuration-only process, not in an untrusted agent host. MCP login returns an attempt ID and temporary URL; poll `get_auth_status` with `attemptId`, and cancel with `cancel_login` and the same ID. A normal Alexa operation fails safely before configuration and authentication are ready. Successful MCP calls return structured result; errors return JSON text with a code and recovery information.
+
+## Operator-controlled permissions
+
+The default permits only configuration inspection/validation and authentication status. All Alexa operations, login, cancellation and configuration mutation require explicit launch grants. Set `ALEXA_PERMISSIONS` to exact comma-separated permissions from the command reference; no wildcard, unknown names, duplicates or whitespace. Malformed grants deny all operations. The grant is fixed at launch, cannot be modified by tool calls and applies equally to CLI and MCP.
+
+`config:write` must be the sole requested permission; this configuration-only launch permits configuration read/write but no authentication status, credential command or Alexa operation. Only use it from a trusted operator-controlled process: configuration contains executable paths and arguments, and a malicious configuration may execute code when a later operational process uses it. Never enable it in an untrusted agent host. Device Wi-Fi details (`devices:network-read`) and bulk smart-home deletion (`smart-home:delete-all`) have separate grants. Grant sensitive read, physical actions, routines, messages and deletion only when needed. Host approvals remain independent. Stable tool discovery is not authorization.
 
 ## Operations and exit codes
 
