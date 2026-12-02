@@ -4,6 +4,7 @@ import type { Configuration, ConfigurationRepository, ConfigurationSnapshot } fr
 import { validateStoredRegistration, type RegistrationRecord } from '../credentials/registration';
 import type { CredentialStore } from '../credentials/store';
 import { OperationError, type ErrorCode } from '../../shared/errors';
+import type { CredentialDiagnostic, LoginDiagnostic, LoginStage, LoginReason } from '../../shared/diagnostics';
 
 export interface BrowserAttempt {
   readonly url: string;
@@ -18,7 +19,7 @@ export interface BrowserLogin {
 
 export type StoreFactory = (configuration: Configuration) => CredentialStore;
 export type VerifyRegistration = (configuration: Configuration, registration: RegistrationRecord, signal: AbortSignal) => Promise<void>;
-type Persisted = { state: 'missing' | 'invalid' } | { state: 'present'; registration: RegistrationRecord };
+type Persisted = { state: 'missing' } | { state: 'invalid'; diagnostic?: CredentialDiagnostic } | { state: 'present'; registration: RegistrationRecord };
 export type LoginState = 'starting' | 'pending' | 'verifying' | 'persisting' | 'reconciling' | 'ready' | 'failed' | 'cancelled' | 'expired';
 export type LoginStatus = {
   id: string;
@@ -26,6 +27,9 @@ export type LoginStatus = {
   expiresAt?: number;
   url?: string;
   error?: ErrorCode;
+  diagnostic?: LoginDiagnostic;
+  cleanupDiagnostic?: LoginDiagnostic;
+  writeDiagnostic?: CredentialDiagnostic;
 };
 
 interface Attempt {
@@ -34,6 +38,10 @@ interface Attempt {
   expiresAt?: number;
   url?: string;
   error?: ErrorCode;
+  diagnostic?: LoginDiagnostic;
+  cleanupDiagnostic?: LoginDiagnostic;
+  writeDiagnostic?: CredentialDiagnostic;
+  stage: LoginStage;
   controller: AbortController;
   timer?: ReturnType<typeof setTimeout>;
   running: boolean;
@@ -43,7 +51,20 @@ interface Attempt {
   browser?: BrowserAttempt;
 }
 
-function failure(code: ErrorCode, message: string): OperationError { return new OperationError(message, code); }
+function failure(code: ErrorCode, message: string, detail?: LoginDiagnostic): OperationError { return new OperationError(message, code, detail); }
+function credentialDetail(error: unknown): CredentialDiagnostic | undefined {
+  return error instanceof OperationError && error.diagnostic?.component === 'credential_store' ? error.diagnostic : undefined;
+}
+function loginDetail(attempt: Attempt, reason: LoginReason, cause?: CredentialDiagnostic): LoginDiagnostic {
+  return { schemaVersion: 1, id: randomUUID(), component: 'authentication', attemptId: attempt.id,
+    stage: attempt.stage, reason, ...(cause ? { cause } : {}),
+    ...(attempt.writeDiagnostic ? { writeDiagnostic: attempt.writeDiagnostic } : {}) };
+}
+// Diagnostic IDs and elapsed time are not registration identity.
+function samePersisted(left: Persisted, right: Persisted): boolean {
+  return left.state === right.state && (left.state !== 'present' ||
+    (right.state === 'present' && isDeepStrictEqual(left.registration, right.registration)));
+}
 function cancellation(attempt: Attempt): void {
   attempt.controller.signal.throwIfAborted();
 }
@@ -64,7 +85,7 @@ function waitForRegistration(browser: BrowserAttempt, signal: AbortSignal): Prom
 async function persisted(store: CredentialStore, signal?: AbortSignal): Promise<Persisted> {
   try { return await store.read(signal); }
   catch (err) {
-    if (err instanceof OperationError && err.code === 'CREDENTIAL_INVALID') return { state: 'invalid' };
+    if (err instanceof OperationError && err.code === 'CREDENTIAL_INVALID') return { state: 'invalid', diagnostic: credentialDetail(err) };
     throw err;
   }
 }
@@ -94,6 +115,9 @@ function status(attempt: Attempt): LoginStatus {
     ...(attempt.expiresAt === undefined ? {} : { expiresAt: attempt.expiresAt }),
     ...(attempt.state === 'pending' && attempt.url ? { url: attempt.url } : {}),
     ...(attempt.error ? { error: attempt.error } : {}),
+    ...(attempt.diagnostic ? { diagnostic: attempt.diagnostic } : {}),
+    ...(attempt.cleanupDiagnostic ? { cleanupDiagnostic: attempt.cleanupDiagnostic } : {}),
+    ...(attempt.writeDiagnostic ? { writeDiagnostic: attempt.writeDiagnostic } : {}),
   };
 }
 
@@ -123,7 +147,7 @@ export class AuthenticationService {
     let finishDone!: () => void;
     const done = new Promise<void>(resolve => { finishDone = resolve; });
     const attempt: Attempt = { id: randomUUID(), state: 'starting', running: true, done, finishDone,
-      dispatched: false, controller: new AbortController() };
+      dispatched: false, stage: 'configuration', controller: new AbortController() };
     this.active = attempt;
     try {
       const current = await requireConfiguration(this.authority.repository);
@@ -131,8 +155,10 @@ export class AuthenticationService {
       const timeout = current.configuration.authentication.timeoutSeconds * 1000;
       attempt.expiresAt = Date.now() + timeout;
       attempt.timer = setTimeout(() => this.abort(attempt, 'expired'), timeout);
+      attempt.stage = 'baseline_read';
       const baseline = await persisted(this.authority.store(current.configuration), attempt.controller.signal);
       cancellation(attempt);
+      attempt.stage = 'browser';
       attempt.browser = await this.browser.begin(current.configuration, attempt.controller.signal);
       // Attach a handler even if readiness validation/cancellation fails.
       void attempt.browser.registration.catch(() => undefined);
@@ -180,6 +206,8 @@ export class AuthenticationService {
     if (attempt.state === 'cancelled' || attempt.state === 'expired') return;
     attempt.state = 'failed';
     attempt.error = err instanceof OperationError ? err.code : 'UPSTREAM_ERROR';
+    attempt.diagnostic = err instanceof OperationError && err.diagnostic?.component === 'authentication'
+      ? err.diagnostic : loginDetail(attempt, 'operation_failed', credentialDetail(err));
   }
 
   private async complete(attempt: Attempt, current: ConfigurationSnapshot, baseline: Persisted): Promise<void> {
@@ -189,34 +217,50 @@ export class AuthenticationService {
       const received = await waitForRegistration(attempt.browser, attempt.controller.signal);
       cancellation(attempt);
       attempt.state = 'verifying';
+      attempt.stage = 'candidate_verification';
       let candidate: RegistrationRecord;
       try { candidate = validateStoredRegistration(JSON.stringify(received)); }
       catch { throw failure('CREDENTIAL_INVALID', 'Browser returned invalid registration'); }
       await this.verify(current.configuration, candidate, attempt.controller.signal);
       cancellation(attempt);
+      attempt.stage = 'precommit_read';
       await this.authority.repository.withCurrent(current.revision, async snapshot => {
         cancellation(attempt);
         const store = this.authority.store(snapshot.configuration);
         const before = await persisted(store, attempt.controller.signal);
         cancellation(attempt);
-        if (!isDeepStrictEqual(baseline, before)) throw failure('CONFIGURATION_CONFLICT', 'Credentials changed during login');
+        if (!samePersisted(baseline, before)) throw failure('CONFIGURATION_CONFLICT', 'Credentials changed during login');
         attempt.state = 'persisting';
+        attempt.stage = 'write';
         // From this point cancellation cannot imply rollback; reconcile independently.
         attempt.dispatched = true;
         if (attempt.timer) clearTimeout(attempt.timer);
         let uncertain: boolean;
-        try { uncertain = (await store.write(candidate)).state === 'uncertain'; }
+        try {
+          const result = await store.write(candidate);
+          uncertain = result.state === 'uncertain';
+          if (result.state === 'uncertain') attempt.writeDiagnostic = result.diagnostic;
+        }
         catch (err) {
           if (err instanceof OperationError && err.code === 'CREDENTIAL_STORE_UNAVAILABLE') throw err;
+          attempt.writeDiagnostic = credentialDetail(err);
           uncertain = true;
         }
         if (uncertain) attempt.state = 'reconciling';
+        attempt.stage = 'post_write_readback';
         let stored: Persisted;
         try { stored = await persisted(store); }
-        catch { throw failure('WRITE_UNCERTAIN', 'Credential write could not be verified'); }
-        if (stored.state !== 'present' || !isDeepStrictEqual(candidate, stored.registration)) {
-          throw failure('WRITE_UNCERTAIN', 'Stored credential differs from login result');
+        catch (err) { throw failure('WRITE_UNCERTAIN', 'Credential write could not be verified',
+          loginDetail(attempt, 'readback_unavailable', credentialDetail(err))); }
+        if (stored.state === 'missing') throw failure('WRITE_UNCERTAIN', 'Credential write could not be verified',
+          loginDetail(attempt, 'readback_missing'));
+        if (stored.state === 'invalid') throw failure('WRITE_UNCERTAIN', 'Credential write could not be verified',
+          loginDetail(attempt, 'readback_invalid', stored.diagnostic));
+        attempt.stage = 'comparison';
+        if (!isDeepStrictEqual(candidate, stored.registration)) {
+          throw failure('WRITE_UNCERTAIN', 'Stored credential differs from login result', loginDetail(attempt, 'readback_mismatch'));
         }
+        attempt.stage = 'post_write_verification';
         // An acknowledgement or matching readback alone is not an authenticated session.
         await this.verify(snapshot.configuration, stored.registration, new AbortController().signal);
         verified = true;
@@ -234,7 +278,10 @@ export class AuthenticationService {
     catch {
       this.cleanupFailed = true;
       attempt.state = 'failed';
-      attempt.error = 'UPSTREAM_ERROR';
+      attempt.stage = 'cleanup';
+      attempt.cleanupDiagnostic = loginDetail(attempt, 'cleanup_failed');
+      attempt.error ??= 'UPSTREAM_ERROR';
+      attempt.diagnostic ??= attempt.cleanupDiagnostic;
     } finally {
       attempt.running = false;
       attempt.browser = undefined;

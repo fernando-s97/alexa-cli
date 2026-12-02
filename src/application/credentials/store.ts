@@ -1,3 +1,4 @@
+import type { CredentialDiagnostic } from '../../shared/diagnostics';
 import type { RegistrationRecord } from './registration';
 
 export type CredentialRead =
@@ -6,7 +7,7 @@ export type CredentialRead =
 
 export type CredentialWrite =
   | { readonly state: 'acknowledged' }
-  | { readonly state: 'uncertain' };
+  | { readonly state: 'uncertain'; readonly diagnostic?: CredentialDiagnostic };
 
 /** Application-owned storage boundary. Acknowledgement is not verified authentication. */
 export interface CredentialStore {
