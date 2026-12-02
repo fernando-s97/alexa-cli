@@ -83,7 +83,11 @@ export function createAdministrativeExecutor({ config, authority, authentication
         }
         const value = validated.data;
         switch (operation.name) {
-          case 'get_config_status': return success(await config.status());
+          case 'get_config_status': {
+            const current = await config.status();
+            return success({ state: current.state, ...(current.revision ? { revision: current.revision } : {}),
+              ...(current.fields ? { fields: current.fields } : {}) });
+          }
           case 'validate_config': config.validate(value.configuration); return success({ state: 'valid' });
           case 'setup': {
             const created = await config.setup(value.configuration);
