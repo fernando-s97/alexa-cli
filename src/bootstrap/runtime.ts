@@ -11,7 +11,7 @@ import { AlexaBrowserLogin } from '../infrastructure/alexa/browser-login';
 import { openVerifiedSession, stopSession, verifyRegistration } from '../infrastructure/alexa/verified-session';
 import type { Dependencies } from '../infrastructure/alexa/types';
 import { defaultPolicy, type AuthorizationPolicy, type Transport } from '../security/authorization';
-import { createObserver, noObserver, parseLogLevel, type ObservationSink } from '../shared/observability';
+import { createObserver, noObserver, parseLogLevel, failureAttributes, type ObservationSink } from '../shared/observability';
 import { performance } from 'node:perf_hooks';
 
 export interface RuntimeOptions {
@@ -56,17 +56,28 @@ export function createApplicationRuntime(deps: Pick<Dependencies, 'createAlexaRe
   const authority = new RegistrationAuthority(repository, config => {
     const inner = store(config);
     return {
-      read: signal => observer.measure('credential_read', () => inner.read(signal)),
+      async read(signal) {
+        const start = performance.now();
+        observer.event('credential_read', 'start');
+        try {
+          const result = await inner.read(signal);
+          observer.event('credential_read', result.state === 'missing' ? 'missing' : 'ok', { elapsedMs: performance.now() - start });
+          return result;
+        } catch (error) {
+          observer.event('credential_read', 'error', { elapsedMs: performance.now() - start, ...failureAttributes(error) });
+          throw error;
+        }
+      },
       async write(registration, signal) {
         const start = performance.now();
         observer.event('credential_write', 'start');
         try {
           const result = await inner.write(registration, signal);
           observer.event('credential_write', result.state === 'uncertain' ? 'uncertain' : 'ok',
-            { elapsedMs: performance.now() - start, ...(result.state === 'uncertain' ? { diagnosticId: result.diagnostic?.id } : {}) });
+            { elapsedMs: performance.now() - start, ...(result.state === 'uncertain' ? { diagnosticId: result.diagnostic?.id, reason: result.diagnostic?.reason } : {}) });
           return result;
         } catch (error) {
-          observer.event('credential_write', 'error', { elapsedMs: performance.now() - start });
+          observer.event('credential_write', 'error', { elapsedMs: performance.now() - start, ...failureAttributes(error) });
           throw error;
         }
       },
@@ -96,10 +107,10 @@ export function createApplicationRuntime(deps: Pick<Dependencies, 'createAlexaRe
       try {
         const result = await (ADMIN_BY_NAME.has(name) ? admin.execute(name, input) : alexa.execute(name, input));
         observer.event('operation', result.ok ? 'ok' : result.kind === 'forbidden' ? 'denied' : 'error',
-          { elapsedMs: performance.now() - start, ...(result.ok ? {} : { diagnosticId: result.diagnostic?.id }) });
+          { elapsedMs: performance.now() - start, ...(result.ok ? {} : { diagnosticId: result.diagnostic?.id, reason: result.diagnostic?.reason ?? result.code }) });
         return result;
       } catch (error) {
-        observer.event('operation', 'error', { elapsedMs: performance.now() - start });
+        observer.event('operation', 'error', { elapsedMs: performance.now() - start, ...failureAttributes(error) });
         throw error;
       }
     }),
