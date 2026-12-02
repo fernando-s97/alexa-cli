@@ -45,7 +45,7 @@ function inventory(directory) {
     const key = normalized(path.relative(directory, location));
     const expected = lock.packages[key];
     assert.ok(expected && expected.version === manifest.version, 'Runtime dependency differs from committed lock: ' + key);
-    assert.equal(expected.dev, undefined, 'Development-only package in production tree: ' + key);
+    assert.notEqual(expected.dev, true, 'Development-only package in production tree: ' + key);
     const licenseFiles = fs.readdirSync(location).filter(name => /^(?:licen[cs]e|copying|notice)(?:[._-]|$)/i.test(name)).sort();
     entries.set(key, { name: manifest.name, version: manifest.version, license: expected.license ?? 'UNDECLARED', licenseFiles });
     descend(location);
