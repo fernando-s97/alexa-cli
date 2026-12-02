@@ -10,7 +10,7 @@ import { CommandCredentialStore } from '../infrastructure/credentials/command-st
 import { AlexaBrowserLogin } from '../infrastructure/alexa/browser-login';
 import { openVerifiedSession, stopSession, verifyRegistration } from '../infrastructure/alexa/verified-session';
 import type { Dependencies } from '../infrastructure/alexa/types';
-import { defaultPolicy, type AuthorizationPolicy, type Transport } from '../security/authorization';
+import { createLaunchPolicy, type AuthorizationPolicy, type Transport } from '../security/authorization';
 import { createObserver, noObserver, parseLogLevel, failureAttributes, type ObservationSink } from '../shared/observability';
 import { performance } from 'node:perf_hooks';
 
@@ -89,7 +89,7 @@ export function createApplicationRuntime(deps: Pick<Dependencies, 'createAlexaRe
   const sessions = createAuthoritativeSessionManager(authority,
     (source, signal) => openVerifiedSession(deps.createAlexaRemote, source.snapshot.configuration, source.registration, signal, options.sessionTimeoutMs),
     stopSession, observer);
-  const actualPolicy = options.policy ?? defaultPolicy;
+  const actualPolicy = options.policy ?? createLaunchPolicy(environment.ALEXA_PERMISSIONS);
   const policy: AuthorizationPolicy = { allows(permission, context, input) {
     const allowed = actualPolicy.allows(permission, context, input);
     observer.event('policy', allowed ? 'ok' : 'denied');
