@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
+import { URL } from 'node:url';
 import process from 'node:process';
 import { log } from 'node:console';
 
@@ -68,6 +69,8 @@ export async function validateOfficialSchemas(manifests) {
   const require = createRequire(import.meta.url);
   const sdkRequire = createRequire(require.resolve('@modelcontextprotocol/sdk/server/mcp.js'));
   const Ajv2020 = sdkRequire('ajv/dist/2020').default;
+  const Ajv7 = sdkRequire('ajv').default;
+  const addFormats = sdkRequire('ajv-formats').default;
   const checks = [[pluginSchema, manifests.openai['plugin.json']], [mcpSchema, manifests.openai['mcp.json']],
     [agySchema, manifests.antigravity['plugin.json']], [registrySchema, manifests.registry['server.json']]];
   for (const [url, value] of checks) {
@@ -76,7 +79,9 @@ export async function validateOfficialSchemas(manifests) {
     const bytes = Buffer.from(await response.arrayBuffer());
     assert.ok(bytes.length < 1024 * 1024, 'Unexpected schema size');
     const schema = JSON.parse(bytes.toString('utf8'));
-    const ajv = new Ajv2020({ strict: false, validateFormats: false, allErrors: true });
+    const Validator = schema.$schema?.includes('draft-07') ? Ajv7 : Ajv2020;
+    const ajv = new Validator({ strict: false, allErrors: true });
+    addFormats(ajv);
     const validate = ajv.compile(schema);
     assert.ok(validate(value), url + ': ' + ajv.errorsText(validate.errors));
     log(JSON.stringify({ kind: 'host_schema_evidence', url, sha256: createHash('sha256').update(bytes).digest('hex') }));
