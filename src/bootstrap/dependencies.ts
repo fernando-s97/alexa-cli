@@ -1,11 +1,20 @@
-import AlexaRemote from 'alexa-remote2';
-import alexaCookie from 'alexa-cookie2';
-import type { AlexaSession, Dependencies } from '../infrastructure/alexa/types';
+import { createRequire } from 'node:module';
+import type { AlexaCookieApi, AlexaSession, Dependencies } from '../infrastructure/alexa/types';
 
+const load = createRequire(__filename);
+
+/** Provider modules load only at an authorized provider effect, never during discovery/help. */
 export function defaultDependencies(): Dependencies {
+  const cookie = () => load('alexa-cookie2') as AlexaCookieApi;
   return {
-    createAlexaRemote: () => new AlexaRemote() as unknown as AlexaSession,
-    alexaCookie,
+    createAlexaRemote: () => {
+      const AlexaRemote = load('alexa-remote2') as new () => AlexaSession;
+      return new AlexaRemote();
+    },
+    alexaCookie: {
+      generateAlexaCookie: (...args) => cookie().generateAlexaCookie(...args),
+      stopProxyServer: (...args) => cookie().stopProxyServer(...args),
+    },
     env: process.env,
     stdout: process.stdout,
     stderr: process.stderr,

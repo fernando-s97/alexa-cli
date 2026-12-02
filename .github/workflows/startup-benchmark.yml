@@ -1,0 +1,36 @@
+name: Startup benchmark rehearsal
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/cli.ts'
+      - 'src/bootstrap/dependencies.ts'
+      - 'scripts/benchmark-startup.mjs'
+      - '.github/workflows/startup-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Measure candidate and exact baseline on the same runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/startup-baseline"
+          git worktree add --detach "$baseline" a64ef4b53500ea37b0bea6f1a042665e3c2c4426
+          trap 'git worktree remove --force "$baseline"' EXIT
+          cp scripts/benchmark-startup.mjs "$baseline/scripts/"
+          (cd "$baseline" && npm ci --offline --ignore-scripts && npm run build && ALEXA_BENCHMARK_REVISION=baseline node scripts/benchmark-startup.mjs)
+          ALEXA_BENCHMARK_REVISION=candidate node scripts/benchmark-startup.mjs
