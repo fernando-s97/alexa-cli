@@ -1,6 +1,6 @@
 # Alexa CLI and MCP
 
-Local-first V1 application for Amazon Alexa. CLI and MCP stdio share configuration, authentication, authorization and the operation catalog. No cloud deployment or public proxy is required.
+Independent, unofficial local-first application for Amazon Alexa. This project is not affiliated with, endorsed by, or supported by Amazon. It uses unofficial endpoints and browser authentication, which may change or stop working; review applicable service terms and only use accounts and devices you are authorized to control. The project is pre-V1, private, and licensed under [Apache-2.0](LICENSE); public distribution remains pending the readiness and visibility review. No marketplace submission or public package is available. CLI and MCP stdio share configuration, authentication, authorization and the operation catalog. No cloud deployment or public proxy is required.
 
 ## Install
 
@@ -12,6 +12,8 @@ npm run build
 npm test
 node bin/alexa-cli.js --help
 ```
+
+Private artifact rehearsal: run `npm run package:verify` after installation. To retain the offline npm archive and host staging directories, set `ALEXA_PRIVATE_ARTIFACT_DIR` to a new absolute local directory. Verify the archive SHA-256 against its integrity metadata before installing it with `npm install --offline --ignore-scripts /absolute/path/to/archive.tgz` in an empty trusted consumer directory. See [private packaging and host status](docs/wp8-private-package.md). The archive is private; do not use public npm name resolution.
 
 Use an absolute Node executable and absolute path to `bin/alexa-cli.js` for consumers. Examples below abbreviate the entry point as `alexa-cli`.
 
@@ -108,4 +110,4 @@ Diagnostics are local-only and disabled by default. Set `ALEXA_DIAGNOSTICS=error
 
 Events contain opaque process/request/attempt/diagnostic IDs, canonical operation names, fixed stages, outcomes, bounded elapsed times and allowlisted reason codes. Info/debug include a low-cardinality per-process summary on orderly shutdown. Sink backpressure or failure drops observations rather than interrupting execution. Debug does not disclose more sensitive fields. Never share raw configuration, registration, command output or host logs without reviewing them.
 
-For `WRITE_UNCERTAIN`, inspect the safe login diagnostic's stage, reason and cause (e.g. `post_write_readback`, `readback_unavailable`, `timeout`). Do not repeat a possibly dispatched write blindly. Use a read-only authentication status check and independently verify the external store. The current subprocess timeout is 15 seconds; it is unchanged pending evidence-based review. The diagnostic does not imply the write failed or succeeded.
+For `WRITE_UNCERTAIN`, inspect the safe login diagnostic's stage, reason and cause (e.g. `post_write_readback`, `readback_unavailable`, `timeout`). Do not repeat a possibly dispatched write blindly. Use a read-only authentication status check and independently verify the external store. The current subprocess timeout is 15 seconds; it is unchanged pending evidence-based review. The diagnostic does not imply the write failed or succeeded. See [troubleshooting and safe support evidence](docs/troubleshooting.md), [privacy](PRIVACY.md) and [security reporting](SECURITY.md).

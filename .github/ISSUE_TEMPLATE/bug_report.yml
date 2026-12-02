@@ -1,0 +1,25 @@
+name: Bug report
+description: Report a reproducible issue without private account or credential data
+body:
+  - type: markdown
+    attributes:
+      value: Do not include credentials, registration, private configuration, login URLs, device/account IDs, raw provider output, or host logs. Security concerns should be reported privately as described in SECURITY.md.
+  - type: textarea
+    id: context
+    attributes:
+      label: Environment and revision
+      description: Exact version/commit, OS/arch, Node/npm, host version, synthetic or real provider.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal safe reproduction
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior, safe error codes and diagnostic fields
+    validations:
+      required: true
