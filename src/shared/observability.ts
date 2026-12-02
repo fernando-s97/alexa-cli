@@ -1,6 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
+import { OperationError } from './errors';
+import type { CredentialReason, LoginReason } from './diagnostics';
+import type { ErrorCode } from './errors';
 
 /** Closed vocabulary. All attributes are constructed here, not copied from provider data. */
 export const STAGES = [
@@ -16,6 +19,7 @@ export const OUTCOMES = ['start', 'ok', 'error', 'denied', 'uncertain', 'missing
 export type Outcome = typeof OUTCOMES[number];
 export type LogLevel = 'off' | 'error' | 'info' | 'debug';
 export type DiagnosticFormat = 'json' | 'text';
+export type EventReason = CredentialReason | LoginReason | ErrorCode;
 export type SafeEvent = Readonly<{
   schemaVersion: 1;
   kind: 'event';
@@ -25,6 +29,7 @@ export type SafeEvent = Readonly<{
   operation?: string;
   attemptId?: string;
   diagnosticId?: string;
+  reason?: EventReason;
   stage: Stage;
   outcome: Outcome;
   elapsedMs?: number;
@@ -45,6 +50,7 @@ export type EventAttributes = {
   elapsedMs?: number;
   attemptId?: string;
   diagnosticId?: string;
+  reason?: EventReason;
 };
 export interface Observer {
   run<T>(operation: string, action: () => Promise<T>): Promise<T>;
@@ -63,6 +69,19 @@ const buckets = [1, 10, 100, 1000, 15000, 60000, 300000, 2147483647] as const;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const stageSet = new Set<string>(STAGES);
 const outcomeSet = new Set<string>(OUTCOMES);
+const reasons = new Set<string>([
+  'invalid_path', 'cancelled', 'spawn_failed', 'timeout', 'nonzero_exit', 'terminated',
+  'stdout_limit', 'stderr_limit', 'stdout_failure', 'stderr_failure', 'stdin_failure',
+  'invalid_utf8', 'invalid_json', 'invalid_schema', 'input_limit', 'invalid_limits', 'unknown',
+  'operation_failed', 'readback_unavailable', 'readback_missing', 'readback_invalid', 'readback_mismatch', 'cleanup_failed',
+  'INVALID_INPUT', 'UNKNOWN_OPERATION', 'FORBIDDEN', 'CREDENTIAL_MISSING', 'CREDENTIAL_INVALID',
+  'AUTH_EXPIRED', 'CONFIGURATION_REQUIRED', 'CONFIGURATION_CONFLICT', 'CONFIGURATION_UNAVAILABLE',
+  'CREDENTIAL_STORE_UNAVAILABLE', 'WRITE_UNCERTAIN', 'LOGIN_IN_PROGRESS', 'LOGIN_CANCELLED',
+  'INVALID_CONFIG', 'TIMEOUT', 'OUTPUT_INVALID', 'UPSTREAM_ERROR', 'INTERNAL_ERROR',
+]);
+export function failureAttributes(error: unknown): EventAttributes {
+  return error instanceof OperationError ? { reason: error.diagnostic?.reason ?? error.code, diagnosticId: error.diagnostic?.id } : { reason: 'unknown' };
+}
 const increment = (value: number) => Math.min(Number.MAX_SAFE_INTEGER, value + 1);
 const duration = (value: number) => Number.isFinite(value) && value >= 0 ? Math.min(2147483647, Math.round(value)) : undefined;
 
@@ -96,6 +115,7 @@ export function createObserver(transport: 'cli' | 'mcp', operations: ReadonlySet
       ...(active ? { requestId: active.requestId, operation: active.operation } : {}),
       ...(typeof attributes.attemptId === 'string' && uuid.test(attributes.attemptId) ? { attemptId: attributes.attemptId } : {}),
       ...(typeof attributes.diagnosticId === 'string' && uuid.test(attributes.diagnosticId) ? { diagnosticId: attributes.diagnosticId } : {}),
+      ...(attributes.reason && reasons.has(attributes.reason) ? { reason: attributes.reason } : {}),
       ...(elapsedMs !== undefined ? { elapsedMs } : {}) };
     deliver(safe);
   };
@@ -112,7 +132,7 @@ export function createObserver(transport: 'cli' | 'mcp', operations: ReadonlySet
         event(stage, 'ok', { elapsedMs: performance.now() - start });
         return result;
       } catch (error) {
-        event(stage, 'error', { elapsedMs: performance.now() - start });
+        event(stage, 'error', { elapsedMs: performance.now() - start, ...failureAttributes(error) });
         throw error;
       }
     },
