@@ -53,6 +53,7 @@ function readback(detail: LoginDiagnostic | undefined, reason: CredentialDiagnos
   assert.equal(detail?.cause?.operation, 'read');
   assert.equal(detail?.cause?.reason, reason);
   assert.equal(detail?.cause?.timeoutMs, 15000);
+  assert.equal(detail?.writeDisposition, 'acknowledged');
   assert.ok(detail?.id);
   assert.ok(detail?.attemptId);
 }
@@ -78,8 +79,9 @@ void test('real CLI subprocess: uncertain writer with matching readback verifies
   try {
     const login = f.cli(['login']);
     assert.equal(login.status, 0, login.stderr);
-    const result = JSON.parse(login.stdout) as { state: string; writeDiagnostic?: CredentialDiagnostic };
+    const result = JSON.parse(login.stdout) as { state: string; writeDisposition?: string; writeDiagnostic?: CredentialDiagnostic };
     assert.equal(result.state, 'ready');
+    assert.equal(result.writeDisposition, 'uncertain');
     assert.equal(result.writeDiagnostic?.reason, 'nonzero_exit');
     assert.equal(result.writeDiagnostic?.exitCode, 7);
     assert.equal(result.writeDiagnostic?.dispatch, 'possibly_dispatched');
