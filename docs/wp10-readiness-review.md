@@ -11,11 +11,11 @@ This is a working evidence index, not a release clearance. Issue #26 remains aut
 | Observability | PRs #29/#30/#32 typed causes, local sink and executable regression; #33 installed regression | Final review of all categories, overhead evidence and support process. |
 | Packaging | PR #33 clean offline package, exact runtime graph, repeated pack and uninstall; actual stdio on staged host folders | Official MCPB archive validation, named host acceptance, full license/notices, upgrade/rollback and final artifact hashes. |
 | Host eligibility | WP6 matrix; OpenAI/Antigravity/registry schema validation; manual local MCP routes | Actual host versions/UI/permission behavior and Cursor plugin specification remain unverified; no partner/marketplace approval. |
-| Open-source assets | Proposed README, CONTRIBUTING, SECURITY, PRIVACY, CHANGELOG and templates | Explicit owner license decision, actual third-party license texts and rights/trademark assessment; enable private reporting only by owner. |
+| Open-source assets | Proposed README, CONTRIBUTING, SECURITY, PRIVACY, CHANGELOG and templates | Owner selected Apache-2.0 on 2026-12-02; actual third-party license texts and rights/trademark assessment; enable private reporting only by owner. |
 
 ## Owner gates (not pre-approved)
 
-- Choose project license and confirm contributor ownership/rights. Apache-2.0 is the provisional recommendation; the project remains unlicensed until approval. Neither Apache-2.0 nor MIT grants permission to use Amazon services or trademarks.
+- Project license approved by owner: Apache-2.0 (2026-12-02). Confirm contributor ownership/rights and third-party redistribution obligations separately. Neither Apache-2.0 nor MIT grants permission to use Amazon services or trademarks.
 - Confirm treatment of personal contributor metadata and any private attachments/logs discovered by final audit; no history rewrite or secret rotation without specific authorization.
 - Approve residual real-host/eligibility limitations only after evidence is assembled. Public visibility requires a separate explicit decision; this document does not request immediate publication.
 

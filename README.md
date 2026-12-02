@@ -1,6 +1,6 @@
 # Alexa CLI and MCP
 
-Independent, unofficial local-first application for Amazon Alexa. This project is not affiliated with, endorsed by, or supported by Amazon. It uses unofficial endpoints and browser authentication, which may change or stop working; review applicable service terms and only use accounts and devices you are authorized to control. The project is pre-V1, private, and not licensed for public redistribution until an explicit licensing decision. No marketplace submission or public package is available. CLI and MCP stdio share configuration, authentication, authorization and the operation catalog. No cloud deployment or public proxy is required.
+Independent, unofficial local-first application for Amazon Alexa. This project is not affiliated with, endorsed by, or supported by Amazon. It uses unofficial endpoints and browser authentication, which may change or stop working; review applicable service terms and only use accounts and devices you are authorized to control. The project is pre-V1, private, and licensed under [Apache-2.0](LICENSE); public distribution remains pending the readiness and visibility review. No marketplace submission or public package is available. CLI and MCP stdio share configuration, authentication, authorization and the operation catalog. No cloud deployment or public proxy is required.
 
 ## Install
 
