@@ -173,6 +173,16 @@ try {
       assert.match(JSON.stringify(denied.content), /FORBIDDEN/);
     } finally { await client.close(); }
   }
+  // Optional explicit local-only export: require a new absolute directory.
+  // Never publish, upload, overwrite, or include the synthetic consumer/configuration.
+  if (process.env.ALEXA_PRIVATE_ARTIFACT_DIR) {
+    const destination = process.env.ALEXA_PRIVATE_ARTIFACT_DIR;
+    assert.ok(path.isAbsolute(destination) && !fs.existsSync(destination), 'Artifact destination must be a new absolute directory');
+    fs.mkdirSync(destination, { mode: 0o700 });
+    fs.copyFileSync(archiveA, path.join(destination, a.filename), fs.constants.COPYFILE_EXCL);
+    fs.cpSync(hosts, path.join(destination, 'hosts'), { recursive: true, errorOnExist: true, force: false });
+    writeJson(path.join(destination, 'integrity.json'), { sha256: digest, integrity: a.integrity, version: pkg.version });
+  }
   npm(consumer, ['uninstall', '--offline', '--cache', emptyCache, '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', pkg.name]);
   assert.equal(fs.existsSync(installed), false);
   assert.equal(fs.existsSync(shim), false);
