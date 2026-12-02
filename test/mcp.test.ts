@@ -252,7 +252,7 @@ void test('MCP publishes output schema and conservative effects and returns stru
     assert.equal(read?.annotations?.readOnlyHint, true);
     assert.equal(read?.annotations?.idempotentHint, false);
     assert.match(read?.description ?? '', /devices:read/);
-    const network = tools.tools.find(tool => tool.name === 'getDeviceWifiDetails');
+    const network = tools.find(tool => tool.name === 'getDeviceWifiDetails');
     assert.equal(network?.annotations?.readOnlyHint, true);
     assert.match(network?.description ?? '', /private network details/);
     assert.equal(write?.annotations?.readOnlyHint, false);
