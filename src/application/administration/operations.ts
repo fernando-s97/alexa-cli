@@ -3,6 +3,7 @@ import { ConfigurationService, ConfigurationValidationError, type ConfigurationS
 import { AuthenticationService, RegistrationAuthority } from '../authentication/service';
 import type { RegistrationRecord } from '../credentials/registration';
 import type { ExecutionResult } from '../executor';
+import type { Diagnostic } from '../../shared/diagnostics';
 import { OperationError, type ErrorCode } from '../../shared/errors';
 import { defaultPolicy, isKnownPermission, type AuthorizationPolicy, type Permission, type Transport } from '../../security/authorization';
 import { COMMANDS } from '../operations/catalog';
@@ -62,10 +63,10 @@ const safeMessages: Partial<Record<ErrorCode, string>> = {
   TIMEOUT: 'Operation timed out',
   UPSTREAM_ERROR: 'Alexa integration failed',
 };
-export function administrativeFailure(code: ErrorCode): ExecutionResult {
+export function administrativeFailure(code: ErrorCode, diagnostic?: Diagnostic): ExecutionResult {
   const kind = code === 'FORBIDDEN' ? 'forbidden' :
     ['CREDENTIAL_MISSING', 'CREDENTIAL_INVALID', 'AUTH_EXPIRED'].includes(code) ? 'authentication' : 'operation';
-  return { ok: false, kind, code, message: code === 'FORBIDDEN' ? 'Operation is not permitted' : safeMessages[code] ?? 'Operation failed' };
+  return { ok: false, kind, code, message: code === 'FORBIDDEN' ? 'Operation is not permitted' : safeMessages[code] ?? 'Operation failed', ...(diagnostic ? { diagnostic } : {}) };
 }
 const success = (value: unknown): ExecutionResult => ({ ok: true, json: JSON.stringify(output.parse(value)) });
 
@@ -94,7 +95,7 @@ export function createAdministrativeExecutor({ config, authority, authentication
           }
           case 'login': {
             const started = await authentication.start();
-            if (started.error) return administrativeFailure(started.error);
+            if (started.error) return administrativeFailure(started.error, started.diagnostic);
             return success(started);
           }
           case 'cancel_login': return success(authentication.cancel(String(value.attemptId)));
@@ -106,6 +107,7 @@ export function createAdministrativeExecutor({ config, authority, authentication
             const attempt = authentication.getStatus();
             let configuration = 'missing', credentials = 'unknown', session = 'not_initialized';
             let snapshot: ConfigurationSnapshot | undefined;
+            let diagnostic: Diagnostic | undefined;
             try { snapshot = await authority.repository.read(); }
             catch (err) {
               if (!(err instanceof ConfigurationValidationError)) throw err;
@@ -119,16 +121,17 @@ export function createAdministrativeExecutor({ config, authority, authentication
                 if (stored.state === 'present') session = sessionStatus({ snapshot, registration: stored.registration });
               } catch (err) {
                 if (!(err instanceof OperationError)) throw err;
+                diagnostic = err.diagnostic;
                 if (err.code === 'CREDENTIAL_INVALID') credentials = 'invalid';
                 else if (err.code === 'CREDENTIAL_STORE_UNAVAILABLE') credentials = 'unavailable';
                 else throw err;
               }
             }
-            return success({ configuration, credentials, session, ...(attempt ? { attempt } : {}) });
+            return success({ configuration, credentials, session, ...(attempt ? { attempt } : {}), ...(diagnostic ? { diagnostic } : {}) });
           }
         }
       } catch (err) {
-        return administrativeFailure(err instanceof OperationError ? err.code : 'INTERNAL_ERROR');
+        return administrativeFailure(err instanceof OperationError ? err.code : 'INTERNAL_ERROR', err instanceof OperationError ? err.diagnostic : undefined);
       }
     },
   };
