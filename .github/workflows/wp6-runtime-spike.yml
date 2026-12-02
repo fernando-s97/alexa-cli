@@ -80,3 +80,28 @@ jobs:
         run: |
           node scripts/verify-upstream.mjs
           node --test --test-skip-pattern="^(one exact Node runtime is shared by local development, npm and all CI jobs|pins exact dependency versions and commits the lockfile)$" dist/test/*.test.js
+
+  production-minimum:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'issue-26/wp6-readiness-baseline'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 79a36e8862316ba3e319479533f5caaa8882a4d1
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22.13.0'
+      - name: Verify exact production candidate and minimum
+        run: |
+          test "$(git rev-parse HEAD)" = "79a36e8862316ba3e319479533f5caaa8882a4d1"
+          test "$(node --version)" = "v22.13.0"
+          npm --version
+          npm install --package-lock-only --ignore-scripts
+          git diff --exit-code -- package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: node scripts/verify-upstream.mjs
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
