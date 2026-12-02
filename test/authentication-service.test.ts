@@ -5,6 +5,7 @@ import type { Configuration, ConfigurationRepository, ConfigurationSnapshot } fr
 import type { RegistrationRecord } from '../src/application/credentials/registration';
 import type { CredentialStore } from '../src/application/credentials/store';
 import { OperationError } from '../src/shared/errors';
+import type { CredentialDiagnostic } from '../src/shared/diagnostics';
 
 const config: Configuration = {
   schemaVersion: 1, amazon: { region: 'amazon.com.br', language: 'pt-BR' },
@@ -30,6 +31,8 @@ function fixture(initial: RegistrationRecord | undefined = old) {
   let pause: Promise<void> | undefined;
   let verifyPause: Promise<void> | undefined;
   let failVerification = false;
+  let readbackFailure: 'timeout' | 'invalid' | 'missing' | undefined;
+  let failCleanup = false;
   let registration = deferred<unknown>();
   const repository: ConfigurationRepository = {
     location: '/fixture/config.json',
@@ -46,7 +49,18 @@ function fixture(initial: RegistrationRecord | undefined = old) {
     },
   };
   const store: CredentialStore = {
-    async read() { reads++; return stored ? { state: 'present', registration: stored } : { state: 'missing' }; },
+    async read() {
+      reads++;
+      if (writes > 0 && readbackFailure) {
+        if (readbackFailure === 'missing') return { state: 'missing' };
+        const detail: CredentialDiagnostic = { schemaVersion: 1, id: 'fixture-read-id', component: 'credential_store',
+          operation: 'read', reason: readbackFailure === 'timeout' ? 'timeout' : 'invalid_json', elapsedMs: 15000,
+          timeoutMs: 15000, maxBytes: 1048576, dispatch: 'possibly_dispatched' };
+        throw new OperationError('SYNTHETIC-PRIVATE-PROVIDER-DETAIL',
+          readbackFailure === 'timeout' ? 'CREDENTIAL_STORE_UNAVAILABLE' : 'CREDENTIAL_INVALID', detail);
+      }
+      return stored ? { state: 'present', registration: stored } : { state: 'missing' };
+    },
     async write(value) {
       writes++;
       if (pause) await pause;
@@ -59,7 +73,7 @@ function fixture(initial: RegistrationRecord | undefined = old) {
     async begin() {
       const callback = registration;
       return { url: 'http://127.0.0.1:8080/', registration: callback.promise,
-        async close() { closes++; } };
+        async close() { closes++; if (failCleanup) throw new Error('SYNTHETIC-PRIVATE-CLEANUP'); } };
     },
   };
   const authority = new RegistrationAuthority(repository, () => store);
@@ -77,6 +91,8 @@ function fixture(initial: RegistrationRecord | undefined = old) {
     setPause: (value: Promise<void>) => { pause = value; },
     setVerifyPause: (value: Promise<void>) => { verifyPause = value; },
     failVerify: () => { failVerification = true; },
+    setReadbackFailure: (value: typeof readbackFailure) => { readbackFailure = value; },
+    failCleanup: () => { failCleanup = true; },
     removeConfig: () => { current = undefined; },
     expireQuickly: () => { current = { configuration: { ...config, authentication: { timeoutSeconds: 0.01 } }, revision: 'r1' }; },
     callback: (value: unknown) => registration.resolve(value),
@@ -201,4 +217,43 @@ void test('candidate verification and predispatch store failure do not report co
   g.callback(candidate);
   assert.equal((await terminal(g.service, b.id)).error, 'CREDENTIAL_STORE_UNAVAILABLE');
   assert.equal(g.counts().writes, 1);
+});
+
+
+void test('post-write readback failures retain safe reason, attempt correlation and one write', async () => {
+  for (const failure of ['timeout', 'invalid', 'missing'] as const) {
+    const f = fixture();
+    f.setReadbackFailure(failure);
+    const attempt = await f.service.start();
+    f.callback(candidate);
+    const result = await f.service.wait(attempt.id);
+    assert.equal(result.error, 'WRITE_UNCERTAIN');
+    assert.equal(result.diagnostic?.attemptId, attempt.id);
+    assert.equal(result.diagnostic?.stage, 'post_write_readback');
+    assert.equal(result.diagnostic?.reason, failure === 'timeout' ? 'readback_unavailable' : failure === 'invalid' ? 'readback_invalid' : 'readback_missing');
+    if (failure !== 'missing') {
+      assert.equal(result.diagnostic?.cause?.reason, failure === 'timeout' ? 'timeout' : 'invalid_json');
+      assert.equal(result.diagnostic?.cause?.timeoutMs, 15000);
+      assert.equal(result.diagnostic?.cause?.operation, 'read');
+    }
+    assert.equal(f.counts().writes, 1);
+    assert.equal(f.counts().verifies, 1);
+    assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC|csrf/);
+  }
+});
+
+void test('proxy cleanup failure preserves the original write uncertainty and a separate safe cause', async () => {
+  const f = fixture();
+  f.setReadbackFailure('timeout');
+  f.failCleanup();
+  const attempt = await f.service.start();
+  f.callback(candidate);
+  const result = await f.service.wait(attempt.id);
+  assert.equal(result.state, 'failed');
+  assert.equal(result.error, 'WRITE_UNCERTAIN');
+  assert.equal(result.diagnostic?.reason, 'readback_unavailable');
+  assert.equal(result.cleanupDiagnostic?.reason, 'cleanup_failed');
+  assert.equal(result.cleanupDiagnostic?.attemptId, attempt.id);
+  assert.equal(f.counts().writes, 1);
+  assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC|csrf/);
 });
