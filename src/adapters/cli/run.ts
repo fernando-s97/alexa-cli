@@ -118,7 +118,7 @@ export async function run(argv: readonly string[], deps: Dependencies,
       if (started.url) say('Open ' + started.url + ' in your browser.\n');
       const completed = await runtime.waitForLogin(started.id);
       if (completed.state !== 'ready') {
-        const failed = administrativeFailure(completed.error ?? (completed.state === 'expired' ? 'TIMEOUT' : 'LOGIN_CANCELLED'), completed.diagnostic);
+        const failed = administrativeFailure(completed.error ?? (completed.state === 'expired' ? 'TIMEOUT' : 'LOGIN_CANCELLED'), completed.diagnostic, completed.cleanupDiagnostic);
         if (!failed.ok) return failure(failed);
       }
       value = completed;
