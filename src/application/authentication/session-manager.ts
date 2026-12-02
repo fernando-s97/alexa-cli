@@ -5,6 +5,7 @@ import type { SessionManager } from '../ports';
 import { collectSecrets } from '../../security/redact';
 import { OperationError } from '../../shared/errors';
 import type { RegistrationAuthority } from './service';
+import { noObserver, type Observer } from '../../shared/observability';
 
 type Source = { snapshot: ConfigurationSnapshot; registration: RegistrationRecord };
 type OpenSession<S> = (source: Source, signal: AbortSignal) => Promise<S>;
@@ -37,6 +38,7 @@ export function createAuthoritativeSessionManager<S>(
   authority: Pick<RegistrationAuthority, 'read'>,
   open: OpenSession<S>,
   stop: (session: S) => void,
+  observer: Observer = noObserver,
 ): AuthoritativeSessionManager<S> {
   let sequence = 0, accepted = 0, closed = false;
   let current: Entry<S> | undefined;
@@ -46,9 +48,10 @@ export function createAuthoritativeSessionManager<S>(
   const dispose = (entry: Entry<S>): void => {
     if (!entry.retired || entry.refs || !entries.delete(entry)) return;
     entry.controller.abort(stale());
-    void entry.promise.then(value => { try { stop(value); } catch { /* best effort */ } }, () => undefined);
+    void entry.promise.then(value => { try { stop(value); observer.event('session_stop', 'ok'); } catch { observer.event('session_stop', 'error'); } }, () => undefined);
   };
   const retire = (entry: Entry<S>): void => {
+    if (!entry.retired) observer.event('session_retire', 'ok');
     entry.retired = true;
     if (current === entry) current = undefined;
     dispose(entry);
@@ -61,7 +64,8 @@ export function createAuthoritativeSessionManager<S>(
       promise: Promise.resolve().then(() => open(source, controller.signal)),
     };
     entries.add(entry);
-    void entry.promise.then(() => { entry.ready = true; }, () => retire(entry));
+    observer.event('session_create', 'start');
+    void entry.promise.then(() => { entry.ready = true; observer.event('session_ready', 'ok'); }, () => { observer.event('session_ready', 'error'); retire(entry); });
     return entry;
   };
   return {
@@ -82,9 +86,9 @@ export function createAuthoritativeSessionManager<S>(
         if (request < accepted && (!current || !equal(current.source, source))) throw stale();
         accepted = Math.max(request, accepted);
         if (!current || !equal(current.source, source)) {
-          if (current) retire(current);
+          if (current) { observer.event('session_rotate', 'ok'); retire(current); }
           current = create(source);
-        }
+        } else observer.event('session_reuse', 'ok');
         const entry = current;
         entry.refs++;
         leases.set(acquisition, entry);

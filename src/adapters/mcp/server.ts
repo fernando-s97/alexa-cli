@@ -7,11 +7,13 @@ import { createApplicationRuntime, type ApplicationRuntime, type RuntimeOptions 
 import type { Dependencies } from '../../infrastructure/alexa/types';
 import { errorPayload } from '../stdio/errors';
 import { installQuietOutput } from '../stdio/output';
+import { diagnosticSink } from '../stdio/observability';
 
 export function createMcpServer(deps: Dependencies, options: Omit<RuntimeOptions, 'transport'> = {},
                                  supplied?: ApplicationRuntime): McpServer {
   const server = new McpServer({ name: 'alexa-cli', version: '0.1.0' });
-  const runtime = supplied ?? createApplicationRuntime(deps, { ...options, transport: 'mcp' });
+  const runtime = supplied ?? createApplicationRuntime(deps, { ...options, transport: 'mcp',
+    observationSink: options.observationSink ?? diagnosticSink(deps.env, deps.stderr) });
   for (const operation of OPERATIONS) {
     if ('exposure' in operation && !operation.exposure.mcp) continue;
     server.registerTool(operation.name, {
@@ -38,7 +40,7 @@ export function createMcpServer(deps: Dependencies, options: Omit<RuntimeOptions
 
 export async function startMcp(deps: Dependencies, configPath?: string): Promise<void> {
   const routing = installQuietOutput();
-  const runtime = createApplicationRuntime(deps, { configPath, transport: 'mcp' });
+  const runtime = createApplicationRuntime(deps, { configPath, transport: 'mcp', observationSink: diagnosticSink(deps.env, routing.diagnostic) });
   const server = createMcpServer(deps, {}, runtime);
   const transport = new StdioServerTransport(process.stdin, routing.output);
   let closing: Promise<void> | undefined;

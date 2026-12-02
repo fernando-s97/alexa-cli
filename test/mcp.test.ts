@@ -102,6 +102,7 @@ void test('overlapping stdio tool calls keep every response on stdout', async ()
     {
       env: {
         ...process.env,
+        ALEXA_DIAGNOSTICS: 'debug',
       },
     },
   );
@@ -169,6 +170,12 @@ void test('overlapping stdio tool calls keep every response on stdout', async ()
     assert.doesNotMatch(stderr, /SETUP-WARN/);
     assert.equal(stdout.includes(REFRESH_SENTINEL), false);
     assert.equal(stderr.includes(REFRESH_SENTINEL), false);
+    const diagnostics = stderr.trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as { kind?: string; stage?: string; requestId?: string; operation?: string });
+    assert.ok(diagnostics.some(event => event.kind === 'event' && event.stage === 'credential_read'));
+    const starts = diagnostics.filter(event => event.stage === 'operation' && event.requestId);
+    assert.ok(new Set(starts.map(event => event.requestId)).size >= 5);
+    assert.ok(starts.some(event => event.operation === 'getDevices'));
+    assert.ok(starts.some(event => event.operation === 'getUsersMe'));
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
