@@ -1,0 +1,50 @@
+name: Private MCPB archive rehearsal
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/verify-mcpb.mjs'
+      - '.github/workflows/private-mcpb.yml'
+      - 'scripts/host-manifests.mjs'
+      - 'scripts/verify-package.mjs'
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Provision isolated audited packaging tool (preflight)
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mcpb-tool"
+          mkdir "$work"
+          printf '%s\n' '{"name":"private-mcpb-tool","private":true,"version":"0.0.0","dependencies":{"@anthropic-ai/mcpb":"2.1.2"}}' > "$work/package.json"
+          cd "$work"
+          npm install --package-lock-only --ignore-scripts --no-fund
+          node -e 'const l=require("./package-lock.json");for(const p of Object.values(l.packages)){if(p.resolved){const u=new URL(p.resolved);if(u.origin!=="https://registry.npmjs.org"||u.username||u.password||u.search||u.hash)throw Error("Unexpected packaging-tool registry");}}'
+          npm ci --ignore-scripts --no-fund
+          npm audit --audit-level=high
+          npm audit signatures
+          sha256sum package-lock.json
+          # Review-only sanitized graph evidence. No lock or archive artifact uploaded.
+          node -e 'const l=require("./package-lock.json"); console.log(JSON.stringify({kind:"mcpb_tool_graph",packages:Object.entries(l.packages).map(([p,v])=>({path:p,version:v.version,integrity:v.integrity}))}))'
+      - name: Build private distribution and validate actual MCPB archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ALEXA_PRIVATE_ARTIFACT_DIR="$RUNNER_TEMP/alexa-private"
+          trap 'rm -rf "$ALEXA_PRIVATE_ARTIFACT_DIR" "$RUNNER_TEMP/mcpb-tool" "$RUNNER_TEMP/mcpb-extracted"' EXIT
+          npm run package:verify
+          tool="$RUNNER_TEMP/mcpb-tool/node_modules/@anthropic-ai/mcpb"
+          entry="$(node -e 'const p=require(process.argv[1]+"/package.json"); process.stdout.write(require("node:path").join(process.argv[1],typeof p.bin==="string"?p.bin:p.bin.mcpb))' "$tool")"
+          node scripts/verify-mcpb.mjs "$ALEXA_PRIVATE_ARTIFACT_DIR" "$entry" "$RUNNER_TEMP/mcpb-extracted"
