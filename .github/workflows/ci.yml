@@ -34,6 +34,8 @@ jobs:
       - run: npm test
       - name: Rehearse private package and offline clean install
         run: npm run package:verify
+      - name: Validate versioned official host metadata schemas
+        run: node scripts/host-manifests.mjs --validate
       - name: Audit committed dependencies
         run: |
           npm ls picomatch
