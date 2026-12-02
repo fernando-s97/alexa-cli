@@ -178,3 +178,10 @@ Runtime migration [PR #28](https://github.com/fernando-s97/alexa-cli/pull/28), e
 - Metadata follow-up retrieved all 8 previously listed issue discussion threads (11 comments) and 18 previously listed PR discussions/reviews (5 comments). Selected pattern screening of those bodies found no token/key/email/path/attachment matches and one private-address-shaped match in PR #20 in an ESLint version discussion. This is limited heuristic screening, not a comprehensive privacy review; newly opened PR #28 and later changes require final review. Releases, attachments, Actions artifacts/logs, contributor identities and distribution rights remain pending.
 
 WP6 remains open; the runtime implementation is merged, but no publication readiness or legal clearance is claimed. No registry publishing, deployment or visibility changes.
+
+
+## 12. Permanent security gate and WP6 handoff
+
+The temporary runtime and audit workflows have been removed from this branch. Their evidence remains linked above. The permanent Betterleaks workflow runs on pull requests and main pushes, uses full-depth checkout and the previously validated checksum-pinned, offline scanner, and now requires a clean negative control and a synthetic positive control (expected findings exit code 42). No real credential is generated, persisted, sent or validated. A failed control or scan blocks the job. Scan failures require private investigation; do not add blind allowlists. Branch protection enforcement is a separate repository-settings review, not implied by a successful job. Repeat final exposure audit on the actual release candidate.
+
+Technical handoff: the runtime policy and current baseline are established; source-reviewed diagnostic gaps and risk priorities provide enough input to implement the bounded credential diagnostics slice of WP7 while remaining WP6 disclosure/rights review is pending. Do not mark WP6 complete or release-ready. Legal/licensing approval, full platform metadata/settings/artifact review, final host-specific manifest checks and main push CI evidence remain open. Public visibility is blocked. No package publication, account access or external distribution.
