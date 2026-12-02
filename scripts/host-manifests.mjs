@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
+import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { log } from 'node:console';
 
@@ -12,7 +13,7 @@ const agySchema = 'https://antigravity.google/schemas/v1/plugin.json';
 const registrySchema = 'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json';
 const repo = 'https://github.com/fernando-s97/alexa-cli';
 const entry = 'server/bin/alexa-cli.js';
-const description = 'Unofficial local CLI and MCP integration for Amazon Alexa; operator-controlled credentials and permissions.';
+const description = 'Unofficial local Alexa CLI and MCP; operator-controlled credentials and permissions.';
 const name = 'alexa-cli';
 const author = { name: 'Alexa CLI project contributors' };
 const launch = (root, portable = false) => ({ ...(portable ? { type: 'stdio' } : {}),
@@ -70,7 +71,7 @@ export async function validateOfficialSchemas(manifests) {
   const checks = [[pluginSchema, manifests.openai['plugin.json']], [mcpSchema, manifests.openai['mcp.json']],
     [agySchema, manifests.antigravity['plugin.json']], [registrySchema, manifests.registry['server.json']]];
   for (const [url, value] of checks) {
-    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(20000) });
+    const response = await globalThis.fetch(url, { redirect: 'error', signal: globalThis.AbortSignal.timeout(20000) });
     assert.ok(response.ok, 'Official schema unavailable: ' + url);
     const bytes = Buffer.from(await response.arrayBuffer());
     assert.ok(bytes.length < 1024 * 1024, 'Unexpected schema size');
