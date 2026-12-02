@@ -1,0 +1,11 @@
+# WP8 private package rehearsal
+
+No public artifact, npm publish, registry registration, release or visibility change. The repository and generated package remain private.
+
+Run `npm ci --ignore-scripts` then `npm run package:verify` at the reference Node version. The script compiles in a fresh temporary directory, stages only runtime JavaScript, bin, command reference and generated third-party inventory, and installs the locked production graph from the existing npm cache without lifecycle scripts. The package bundles direct runtime dependencies and their resolved runtime tree, rather than relying on root-only npm overrides to apply in a downstream consumer. It validates the physical runtime graph against the committed lock, then verifies the clean installed graph matches the staged one. This deliberately does not publish or depend on ownership of a public npm name.
+
+Two pack runs on the same staged tree must have identical SHA-256 and npm integrity; dry-run file inventory must satisfy an allowlist. Offline install into an empty consumer directory with an empty npm cache, executable shim, help/version, default-denied operation, missing config status, real stdio protocol discovery and denial, and uninstall are required. The package is generated and removed in the isolated CI job. Only sanitized digest, size, runtime/platform and aggregate inventory evidence is logged. Cross-platform archive hashes may differ; repeated pack in one environment is the required reproducibility check.
+
+The generated notices file inventories declared licenses and discovered license/notice filenames; it does not establish legal permission or satisfy every redistribution obligation. Owner-approved project license, package identity and actual dependency notice review remain explicit public-readiness gates. No test-only preload, source tree, internal issue/audit documentation or credential data is deliberately included at the package root.
+
+Future host bundles must use the same audited package tree and single version source, validate host-specific manifests and distinguish schema/stdio tests from actual installation and use in the named host. Do not submit to marketplaces or create registry credentials.
