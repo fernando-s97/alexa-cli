@@ -66,12 +66,13 @@ function checkPack(report) {
   for (const file of report.files) {
     const name = file.path;
     assert.ok(name === 'package.json' || name === 'README.md' || name === 'bin/alexa-cli.js' ||
-      name === 'docs/commands.md' || name === 'THIRD_PARTY_NOTICES.md' || /^dist\/src\/.+\.js$/.test(name) ||
+      ['LICENSE', 'SECURITY.md', 'PRIVACY.md', 'docs/commands.md', 'docs/troubleshooting.md', 'THIRD_PARTY_NOTICES.md'].includes(name) || /^dist\/src\/.+\.js$/.test(name) ||
       name.startsWith('node_modules/'), 'Unexpected packaged root content: ' + name);
   }
   assert.ok(report.files.some(file => file.path === 'dist/src/cli.js'));
   assert.ok(report.files.some(file => file.path === 'bin/alexa-cli.js'));
   assert.ok(report.files.some(file => file.path === 'THIRD_PARTY_NOTICES.md'));
+  assert.ok(report.files.some(file => file.path === 'LICENSE'));
 }
 
 try {
@@ -83,6 +84,7 @@ try {
   fs.copyFileSync(path.join(root, 'package-lock.json'), path.join(stage, 'package-lock.json'));
   npm(stage, ['ci', '--omit=dev', '--offline', '--ignore-scripts', '--no-audit', '--no-fund']);
   const staged = inventory(stage);
+  log(JSON.stringify({ kind: 'license_review_inventory', missing: [...staged].filter(([, value]) => !value.licenseFiles.length).map(([key, value]) => ({ path: key, ...value })) }));
   for (const name of Object.keys(pkg.dependencies)) assert.ok(staged.has('node_modules/' + name), 'Missing bundled direct dependency');
   fs.mkdirSync(path.join(stage, 'bin'));
   fs.mkdirSync(path.join(stage, 'dist'));
@@ -92,16 +94,23 @@ try {
   fs.cpSync(path.join(compiled, 'src'), path.join(stage, 'dist/src'), { recursive: true });
   fs.copyFileSync(path.join(root, 'README.md'), path.join(stage, 'README.md'));
   fs.copyFileSync(path.join(root, 'docs/commands.md'), path.join(stage, 'docs/commands.md'));
-  const notices = ['# Third-party dependency inventory', '', 'Private rehearsal only; metadata does not constitute redistribution clearance.', '',
+  for (const file of ['LICENSE', 'SECURITY.md', 'PRIVACY.md', 'docs/troubleshooting.md']) fs.copyFileSync(path.join(root, file), path.join(stage, file));
+  const notices = ['# Third-party dependency inventory', '', 'Project license: Apache-2.0. Third-party components retain their own licenses. The following text is copied from the exact installed runtime packages; missing upstream notices require review.', '',
     '| Package path | Version | Declared license | Included license/notice filenames |', '| --- | --- | --- | --- |',
     ...[...staged].map(([key, value]) => '| ' + key + ' | ' + value.version + ' | ' + value.license + ' | ' + (value.licenseFiles.join(', ') || 'Review required') + ' |'),
-    '', 'Project licensing and full third-party notice review require owner approval before public distribution.', ''].join('\n');
+    '', '## Original license and notice texts', '',
+    ...[...staged].flatMap(([key, value]) => value.licenseFiles.flatMap(file => {
+      const location = path.join(stage, key, file);
+      if (!fs.statSync(location).isFile()) return [];
+      return ['---', '', key + '@' + value.version + ' / ' + file, '', fs.readFileSync(location, 'utf8'), ''];
+    })),
+    '', 'This inventory is not a legal conclusion; any missing or incomplete upstream license text must be resolved before external distribution.', ''].join('\n');
   fs.writeFileSync(path.join(stage, 'THIRD_PARTY_NOTICES.md'), notices);
   // The audited runtime tree is bundled: consumer npm overrides cannot silently replace it.
   // private=true remains intentional; this is a local/private rehearsal, not npm publishing.
-  const manifest = { name: pkg.name, version: pkg.version, private: true, description: pkg.description,
+  const manifest = { name: pkg.name, version: pkg.version, private: true, license: pkg.license, description: pkg.description,
     bin: pkg.bin, engines: pkg.engines, dependencies: pkg.dependencies, bundleDependencies: Object.keys(pkg.dependencies),
-    files: ['bin/alexa-cli.js', 'dist/src', 'docs/commands.md', 'THIRD_PARTY_NOTICES.md'] };
+    files: ['bin/alexa-cli.js', 'dist/src', 'docs/commands.md', 'docs/troubleshooting.md', 'SECURITY.md', 'PRIVACY.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'] };
   writeJson(path.join(stage, 'package.json'), manifest);
   const dry = JSON.parse(npm(stage, ['pack', '--dry-run', '--json', '--offline', '--ignore-scripts', '--pack-destination', outputA]))[0];
   checkPack(dry);
@@ -115,6 +124,8 @@ try {
   writeJson(path.join(consumer, 'package.json'), { name: 'private-package-verification', version: '0.0.0', private: true });
   npm(consumer, ['install', '--offline', '--cache', emptyCache, '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', archiveA]);
   const installed = path.join(consumer, 'node_modules', pkg.name);
+  assert.equal(fs.readFileSync(path.join(installed, 'LICENSE'), 'utf8'), fs.readFileSync(path.join(root, 'LICENSE'), 'utf8'));
+  assert.equal(fs.readFileSync(path.join(installed, 'THIRD_PARTY_NOTICES.md'), 'utf8'), notices);
   const actual = inventory(installed);
   assert.deepEqual(actual, staged, 'Installed bundled tree must match the audited production staging tree');
   const entry = path.join(installed, 'bin/alexa-cli.js');

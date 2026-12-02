@@ -38,7 +38,7 @@ export function generateHostManifests(version, minimum) {
       '.mcp.json': mapping({ ...launch('${CLAUDE_PLUGIN_ROOT}'), env: { ALEXA_PERMISSIONS: '${user_config.permissions}' } }) },
     antigravity: { 'plugin.json': { $schema: agySchema, ...common },
       'mcp_config.json': mapping(launch('${PLUGIN_ROOT}')) },
-    mcpb: { 'manifest.json': { manifest_version: '0.3', ...common,
+    mcpb: { 'manifest.json': { manifest_version: '0.3', ...common, license: 'Apache-2.0', tools_generated: true,
       server: { type: 'node', entry_point: entry,
         mcp_config: { ...launch('${__dirname}'), env: { ALEXA_PERMISSIONS: '${user_config.permissions}' } } },
       user_config: { permissions: configurable }, compatibility: { platforms: ['darwin', 'win32'], runtimes: { node: minimum } } } },
