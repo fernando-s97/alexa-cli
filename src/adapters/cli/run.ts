@@ -116,7 +116,7 @@ export async function run(argv: readonly string[], deps: Dependencies,
       if (started.url) say('Open ' + started.url + ' in your browser.\n');
       const completed = await runtime.waitForLogin(started.id);
       if (completed.state !== 'ready') {
-        const failed = administrativeFailure(completed.error ?? (completed.state === 'expired' ? 'TIMEOUT' : 'LOGIN_CANCELLED'));
+        const failed = administrativeFailure(completed.error ?? (completed.state === 'expired' ? 'TIMEOUT' : 'LOGIN_CANCELLED'), completed.diagnostic);
         if (!failed.ok) return failure(failed);
       }
       value = completed;
@@ -124,7 +124,7 @@ export async function run(argv: readonly string[], deps: Dependencies,
     out(JSON.stringify(value, null, parsed.pretty ? 2 : undefined) + '\n');
     return EXIT_OK;
   } catch (err) {
-    const result = administrativeFailure(err instanceof OperationError ? err.code : 'INTERNAL_ERROR');
+    const result = administrativeFailure(err instanceof OperationError ? err.code : 'INTERNAL_ERROR', err instanceof OperationError ? err.diagnostic : undefined);
     return result.ok ? EXIT_ERROR : failure(result);
   } finally {
     if (signalHandler) {
