@@ -1,0 +1,47 @@
+import { OperationError, type ErrorCode } from '../shared/errors';
+
+export const MAX_RESULT_BYTES = 4 * 1024 * 1024;
+export const MAX_RESULT_NODES = 50000;
+export const MAX_RESULT_DEPTH = 48;
+
+/** Bound the JSON projection before recursively parsing/redacting it. No raw values in errors. */
+export function boundedJson(value: unknown): string {
+  let nodes = 0, estimatedBytes = 0;
+  const depths = new WeakMap<object, number>();
+  const limit = (): never => { throw new OperationError('Result could not be encoded within safe JSON limits', 'OUTPUT_INVALID'); };
+  const text = JSON.stringify(value, function (this: unknown, key: string, item: unknown) {
+    if (++nodes > MAX_RESULT_NODES) return limit();
+    const depth = this && typeof this === 'object' ? depths.get(this) ?? 0 : 0;
+    if (depth > MAX_RESULT_DEPTH) return limit();
+    if (item && typeof item === 'object') depths.set(item, depth + 1);
+    estimatedBytes += Buffer.byteLength(key) + (typeof item === 'string' ? Buffer.byteLength(item) : 0) + 8;
+    if (estimatedBytes > MAX_RESULT_BYTES) return limit();
+    return item;
+  });
+  if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_RESULT_BYTES) return limit();
+  return text;
+}
+
+const messages: Record<ErrorCode, string> = {
+  INVALID_INPUT: 'Invalid operation input', UNKNOWN_OPERATION: 'Unknown operation', FORBIDDEN: 'Operation is not permitted',
+  CREDENTIAL_MISSING: 'Credential registration is missing; login is required', CREDENTIAL_INVALID: 'Credential registration is invalid; login is required',
+  AUTH_EXPIRED: 'Authentication expired or invalid', CONFIGURATION_REQUIRED: 'Application setup is required',
+  CONFIGURATION_CONFLICT: 'Configuration or credentials changed; read status before retrying',
+  CONFIGURATION_UNAVAILABLE: 'Configuration storage is unavailable or unsafe', CREDENTIAL_STORE_UNAVAILABLE: 'Credential storage is unavailable',
+  WRITE_UNCERTAIN: 'Credential write could not be verified', LOGIN_IN_PROGRESS: 'Login is already in progress', LOGIN_CANCELLED: 'Login was cancelled',
+  INVALID_CONFIG: 'Configuration is invalid or upstream destination is unsupported', TIMEOUT: 'Operation timed out; its remote outcome may be unknown',
+  OUTPUT_INVALID: 'Result could not be encoded within safe JSON limits', UPSTREAM_ERROR: 'Alexa integration failed', INTERNAL_ERROR: 'Operation failed',
+};
+const exact = new Set([
+  'Session verification timed out', 'Alexa operation timed out; its remote outcome may be unknown',
+  'Amazon page must be a supported Amazon domain', 'Alexa returned an unsupported service endpoint',
+  'Alexa request destination is not a supported Amazon host', 'Alexa service rate limit exceeded',
+  'Configuration or credentials changed during session acquisition; retry the operation',
+]);
+
+/** Classify known error categories; never copy exception text, even when redaction would appear sufficient. */
+export function safeFailureMessage(code: ErrorCode, error: unknown): string {
+  if (error instanceof OperationError && exact.has(error.message)) return error.message;
+  if (code === 'UPSTREAM_ERROR' && error instanceof Error && /^Unknown Device(?:\s|$)/i.test(error.message)) return 'Unknown Device';
+  return messages[code] ?? 'Operation failed';
+}

@@ -83,3 +83,28 @@ void test('ordinary result sanitization preserves valid JSON and masks unknown c
     value: 42,
   });
 });
+
+
+void test('arbitrary upstream failures never disclose previously unknown account or provider data', async () => {
+  for (const detail of [new Error('SYNTHETIC-PRIVATE-ADDRESS unknown-token'), { message: 'SYNTHETIC-PRIVATE-ADDRESS', token: 'unknown-token' }]) {
+    const h = createHarness();
+    h.fake.handlers.set('getDevices', (_args, callback) => callback?.(detail));
+    assert.notEqual(await run(['getDevices'], h.deps), EXIT_OK);
+    assert.equal(h.stdout.text(), '');
+    assert.match(h.stderr.text(), /UPSTREAM_ERROR/);
+    assert.doesNotMatch(h.stderr.text(), /SYNTHETIC-PRIVATE-ADDRESS|unknown-token/);
+  }
+});
+
+void test('deep, oversized and high-cardinality upstream results fail safely without partial output', async () => {
+  let deep: unknown = 'SYNTHETIC-PRIVATE-ADDRESS';
+  for (let i = 0; i < 60; i++) deep = { nested: deep };
+  for (const value of [deep, { body: 'x'.repeat(5 * 1024 * 1024) }, Array.from({ length: 60000 }, () => 0)]) {
+    const h = createHarness();
+    h.fake.handlers.set('getDevices', (_args, callback) => callback?.(null, value));
+    assert.notEqual(await run(['getDevices'], h.deps), EXIT_OK);
+    assert.equal(h.stdout.text(), '');
+    assert.match(h.stderr.text(), /OUTPUT_INVALID/);
+    assert.doesNotMatch(h.stderr.text(), /SYNTHETIC-PRIVATE-ADDRESS/);
+  }
+});
