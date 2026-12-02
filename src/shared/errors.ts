@@ -1,3 +1,5 @@
+import type { Diagnostic } from './diagnostics';
+
 export const EXIT_OK = 0;
 export const EXIT_ERROR = 1;
 export const EXIT_AUTH = 2;
@@ -10,7 +12,7 @@ export type ErrorCode =
   | 'INVALID_CONFIG' | 'TIMEOUT' | 'OUTPUT_INVALID' | 'UPSTREAM_ERROR' | 'INTERNAL_ERROR';
 
 export class OperationError extends Error {
-  constructor(message: string, readonly code: ErrorCode) {
+  constructor(message: string, readonly code: ErrorCode, readonly diagnostic?: Diagnostic) {
     super(message);
     this.name = 'OperationError';
   }
