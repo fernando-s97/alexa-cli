@@ -1,0 +1,59 @@
+name: Minimum runtime and private rollback rehearsal
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/wp9-acceptance.yml'
+      - 'scripts/verify-rollback.mjs'
+permissions:
+  contents: read
+jobs:
+  minimum:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22.13.0'
+          cache: npm
+      - run: node -e "if(process.versions.node!=='22.13.0') process.exit(1)"
+      - run: npm install --package-lock-only --ignore-scripts
+      - run: git diff --exit-code -- package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: node scripts/verify-upstream.mjs
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run package:verify
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Build two exact private revisions and rehearse explicit replacement and rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/alexa-rollback-baseline"
+          previous="$RUNNER_TEMP/alexa-previous-artifact"
+          candidate="$RUNNER_TEMP/alexa-candidate-artifact"
+          trap 'git worktree remove --force "$baseline" || true; rm -rf "$previous" "$candidate"' EXIT
+          git worktree add --detach "$baseline" ef1606b4b920b43611f54cf07f6f0d4efec82748
+          (cd "$baseline" && npm ci --offline --ignore-scripts && ALEXA_PRIVATE_ARTIFACT_DIR="$previous" npm run package:verify)
+          ALEXA_PRIVATE_ARTIFACT_DIR="$candidate" npm run package:verify
+          npm exec --offline --ignore-scripts -- node scripts/verify-rollback.mjs "$previous" "$candidate"
