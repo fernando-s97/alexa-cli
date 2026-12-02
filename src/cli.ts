@@ -1,7 +1,5 @@
 import { defaultDependencies } from './bootstrap/dependencies';
 import { EXIT_ERROR, OperationError } from './shared/errors';
-import { startMcp } from './adapters/mcp/server';
-import { run } from './adapters/cli/run';
 
 function mcpInvocation(argv: readonly string[]): { configPath?: string } | undefined {
   const args = [...argv];
@@ -37,8 +35,13 @@ const flushAndExit = async (code: number): Promise<void> => {
 async function main() {
   const argv = process.argv.slice(2);
   const mcp = mcpInvocation(argv);
-  if (mcp) await startMcp(defaultDependencies(), mcp.configPath);
-  else await flushAndExit(await run(argv, defaultDependencies()));
+  if (mcp) {
+    const { startMcp } = await import('./adapters/mcp/server.js');
+    await startMcp(defaultDependencies(), mcp.configPath);
+  } else {
+    const { run } = await import('./adapters/cli/run.js');
+    await flushAndExit(await run(argv, defaultDependencies()));
+  }
 }
 void main().catch(() => {
   process.stderr.write('Application startup failed\n');
