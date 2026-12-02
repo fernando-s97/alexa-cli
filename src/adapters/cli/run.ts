@@ -7,6 +7,7 @@ import { EXIT_AUTH, EXIT_ERROR, EXIT_OK, OperationError } from '../../shared/err
 import { coerce } from './coerce';
 import { installQuietOutput } from '../stdio/output';
 import { errorPayload } from '../stdio/errors';
+import { diagnosticSink } from '../stdio/observability';
 import type { Dependencies } from '../../infrastructure/alexa/types';
 import type { ExecutionResult } from '../../application/executor';
 
@@ -101,7 +102,8 @@ export async function run(argv: readonly string[], deps: Dependencies,
     if (!parsed.operation) throw new OperationError('Operation is required', 'INVALID_INPUT');
     if (parsed.configurationInput) parsed.input.configuration = await readConfiguration(stdin);
     if (deps.stdout === process.stdout && deps.stderr === process.stderr) routing = installQuietOutput();
-    runtime = createApplicationRuntime(deps, { ...options, configPath: parsed.configPath, transport: 'cli' });
+    runtime = createApplicationRuntime(deps, { ...options, configPath: parsed.configPath, transport: 'cli',
+      observationSink: options.observationSink ?? diagnosticSink(deps.env, routing?.diagnostic ?? deps.stderr) });
     if (parsed.operation === 'login') {
       const owned = runtime;
       signalHandler = () => { void owned.shutdown().catch(() => undefined); };
