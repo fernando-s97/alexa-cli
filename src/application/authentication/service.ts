@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { noObserver, type Observer, type Stage, type Outcome } from '../../shared/observability';
+import { noObserver, type Observer, type Stage, type Outcome, type EventReason } from '../../shared/observability';
 import { isDeepStrictEqual } from 'node:util';
 import type { Configuration, ConfigurationRepository, ConfigurationSnapshot } from '../configuration/contract';
 import { validateStoredRegistration, type RegistrationRecord } from '../credentials/registration';
@@ -199,9 +199,9 @@ export class AuthenticationService {
     return status(attempt);
   }
 
-  private stageEvent(attempt: Attempt, outcome: Outcome, diagnosticId?: string): void {
+  private stageEvent(attempt: Attempt, outcome: Outcome, diagnosticId?: string, reason?: EventReason): void {
     const stage: Stage = `login_${attempt.stage}`;
-    this.observer.event(stage, outcome, { attemptId: attempt.id, diagnosticId,
+    this.observer.event(stage, outcome, { attemptId: attempt.id, diagnosticId, reason,
       ...(outcome === 'start' ? {} : { elapsedMs: performance.now() - attempt.stageStartedAt }) });
   }
 
@@ -226,7 +226,7 @@ export class AuthenticationService {
     attempt.error = err instanceof OperationError ? err.code : 'UPSTREAM_ERROR';
     attempt.diagnostic = err instanceof OperationError && err.diagnostic?.component === 'authentication'
       ? err.diagnostic : loginDetail(attempt, 'operation_failed', credentialDetail(err));
-    this.stageEvent(attempt, 'error', attempt.diagnostic.id);
+    this.stageEvent(attempt, 'error', attempt.diagnostic.id, attempt.diagnostic.reason);
   }
 
   private async complete(attempt: Attempt, current: ConfigurationSnapshot, baseline: Persisted): Promise<void> {
@@ -267,7 +267,7 @@ export class AuthenticationService {
         }
         if (uncertain) {
           attempt.state = 'reconciling';
-          this.stageEvent(attempt, 'uncertain', attempt.writeDiagnostic?.id);
+          this.stageEvent(attempt, 'uncertain', attempt.writeDiagnostic?.id, attempt.writeDiagnostic?.reason);
         }
         this.moveStage(attempt, 'post_write_readback');
         let stored: Persisted;
@@ -308,13 +308,13 @@ export class AuthenticationService {
       attempt.cleanupDiagnostic = loginDetail(attempt, 'cleanup_failed');
       attempt.error ??= 'UPSTREAM_ERROR';
       attempt.diagnostic ??= attempt.cleanupDiagnostic;
-      this.stageEvent(attempt, 'error', attempt.cleanupDiagnostic.id);
+      this.stageEvent(attempt, 'error', attempt.cleanupDiagnostic.id, attempt.cleanupDiagnostic.reason);
     } finally {
       attempt.running = false;
       attempt.browser = undefined;
       attempt.url = undefined;
       this.observer.event('login_terminal', attempt.state === 'ready' ? 'ok' : attempt.state === 'cancelled' || attempt.state === 'expired' ? attempt.state : 'error',
-        { attemptId: attempt.id, diagnosticId: attempt.diagnostic?.id });
+        { attemptId: attempt.id, diagnosticId: attempt.diagnostic?.id, reason: attempt.diagnostic?.reason });
       attempt.finishDone();
     }
   }
