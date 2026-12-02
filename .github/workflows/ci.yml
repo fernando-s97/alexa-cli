@@ -32,6 +32,8 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - name: Rehearse private package and offline clean install
+        run: npm run package:verify
       - name: Audit committed dependencies
         run: |
           npm ls picomatch
@@ -61,3 +63,5 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - name: Rehearse private package and offline clean install
+        run: npm run package:verify
