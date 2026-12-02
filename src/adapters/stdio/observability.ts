@@ -11,7 +11,7 @@ export function createStderrSink(stream: NodeJS.WritableStream, format: Diagnost
     try {
       const line = format === 'json' ? JSON.stringify(event) :
         event.kind === 'event' ? ['alexa-cli', event.stage, event.outcome,
-          event.requestId, event.operation, event.attemptId, event.diagnosticId,
+          event.requestId, event.operation, event.attemptId, event.diagnosticId, event.reason,
           event.elapsedMs === undefined ? undefined : event.elapsedMs + 'ms'].filter(value => value !== undefined).join(' ') :
           'alexa-cli metrics ' + JSON.stringify(event);
       if (Buffer.byteLength(line, 'utf8') > 32768) return;
