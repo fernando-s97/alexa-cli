@@ -144,6 +144,12 @@ try {
     assert.match(JSON.stringify(result.content), /FORBIDDEN/);
     assert.equal(fs.existsSync(cliEnv.ALEXA_CONFIG_PATH), false);
   } finally { await client.close(); }
+  // The fixture preload remains outside the tarball. Only Amazon and the external
+  // provider are synthetic; all application modules execute from the installed tree.
+  execFileSync(process.execPath, ['--test', path.join(root, 'dist/test/credential-diagnostics-acceptance.test.js')], {
+    cwd: consumer, env: { ...cleanEnv, ALEXA_TEST_INSTALLED_ENTRY: entry, ALEXA_TEST_INSTALLED_CWD: consumer },
+    stdio: 'inherit', timeout: 180000,
+  });
   npm(consumer, ['uninstall', '--offline', '--cache', emptyCache, '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', pkg.name]);
   assert.equal(fs.existsSync(installed), false);
   assert.equal(fs.existsSync(shim), false);
@@ -151,5 +157,5 @@ try {
     platform: process.platform, arch: process.arch, sha256: digest, integrity: a.integrity, bytes: a.size,
     unpackedBytes: a.unpackedSize, files: a.files.length, runtimePackages: staged.size,
     missingLicenseFileReview: [...staged.values()].filter(value => !value.licenseFiles.length).length,
-    repeatedPack: 'identical', offlineInstall: 'passed', cli: 'passed', stdioMcp: 'passed', uninstall: 'passed' }));
+    repeatedPack: 'identical', offlineInstall: 'passed', cli: 'passed', stdioMcp: 'passed', installedDiagnostics: 'passed', uninstall: 'passed' }));
 } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
