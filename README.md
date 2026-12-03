@@ -4,7 +4,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/fernando-s97/alexa-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/fernando-s97/alexa-cli)
 
-Independent, unofficial local-first application for Amazon Alexa. This project is not affiliated with, endorsed by, or supported by Amazon. It uses unofficial endpoints and browser authentication, which may change or stop working; review applicable service terms and only use accounts and devices you are authorized to control. The project is pre-V1, private, and licensed under [Apache-2.0](LICENSE); public distribution remains pending the readiness and visibility review. No marketplace submission or public package is available. CLI and MCP stdio share configuration, authentication, authorization and the operation catalog. No cloud deployment or public proxy is required.
+Independent, unofficial local-first application for Amazon Alexa. This project is not affiliated with, endorsed by, or supported by Amazon. It uses unofficial endpoints and browser authentication, which may change or stop working; review applicable service terms and only use accounts and devices you are authorized to control. The pre-V1 source is publicly available under [Apache-2.0](LICENSE). No marketplace submission or public package is available. CLI and MCP stdio share configuration, authentication, authorization and the operation catalog. No cloud deployment or public proxy is required.
 
 ## Install
 
@@ -17,7 +17,7 @@ npm test
 node bin/alexa-cli.js --help
 ```
 
-Private artifact rehearsal: run `npm run package:verify` after installation. To retain the offline npm archive and host staging directories, set `ALEXA_PRIVATE_ARTIFACT_DIR` to a new absolute local directory. Verify the archive SHA-256 against its integrity metadata before installing it with `npm install --offline --ignore-scripts /absolute/path/to/archive.tgz` in an empty trusted consumer directory. See [private packaging and host status](docs/wp8-private-package.md). The archive is private; do not use public npm name resolution.
+Private artifact rehearsal: run `npm run package:verify` after installation. To retain the offline npm archive and host staging directories, set `ALEXA_PRIVATE_ARTIFACT_DIR` to a new absolute local directory. Verify the archive SHA-256 against its integrity metadata before installing it with `npm install --offline --ignore-scripts /absolute/path/to/archive.tgz` in an empty trusted consumer directory. See [private packaging and host status](docs/wp8-private-package.md). Install from this checkout or its verified archive. The public npm name `alexa-cli` belongs to a different project.
 
 Use an absolute Node executable and absolute path to `bin/alexa-cli.js` for consumers. Examples below abbreviate the entry point as `alexa-cli`.
 
