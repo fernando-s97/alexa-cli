@@ -59,6 +59,9 @@ export function stageHostManifests(destination, installed, version, minimum) {
     if (!['manual', 'registry'].includes(host)) {
       fs.cpSync(installed, path.join(dir, 'server'), { recursive: true, dereference: true });
       assert.ok(fs.existsSync(path.join(dir, entry)));
+      for (const file of ['README.md', 'LICENSE']) {
+        fs.copyFileSync(path.join(installed, file), path.join(dir, file));
+      }
     }
   }
   return manifests;
