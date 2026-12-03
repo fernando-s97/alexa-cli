@@ -4,7 +4,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/fernando-s97/alexa-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/fernando-s97/alexa-cli)
 
-Independent, unofficial local-first application for Amazon Alexa. This project is not affiliated with, endorsed by, or supported by Amazon. It uses unofficial endpoints and browser authentication, which may change or stop working; review applicable service terms and only use accounts and devices you are authorized to control. The pre-V1 source is publicly available under [Apache-2.0](LICENSE). No marketplace submission or public package is available. CLI and MCP stdio share configuration, authentication, authorization and the operation catalog. No cloud deployment or public proxy is required.
+Independent, unofficial local-first application for Amazon Alexa. This project is not affiliated with, endorsed by, or supported by Amazon. It uses unofficial endpoints and browser authentication, which may change or stop working; review applicable service terms and only use accounts and devices you are authorized to control. The pre-V1 source is publicly available under [Apache-2.0](LICENSE). No marketplace submission or public package is available. The npm registry name `alexa-cli` belongs to an unrelated project. CLI and MCP stdio share configuration, authentication, authorization and the operation catalog. No cloud deployment or public proxy is required.
 
 ## Build from source
 
