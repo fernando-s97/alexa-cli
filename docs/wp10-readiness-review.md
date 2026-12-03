@@ -6,7 +6,7 @@ This is a working evidence index, not a release clearance. Issue #26 remains aut
 
 | Area | Evidence | Remaining gate |
 | --- | --- | --- |
-| Runtime | PR #28, exact Node 22.23.5 Linux/macOS/Windows and Linux 22.13.0 baseline evidence | Repeat final installed artifact/minimum matrix; verify main CI. |
+| Runtime | PR #28, exact Node 22.23.5 Linux/macOS/Windows; PR #39 advisory floor 22.17.0 complete suite and installed package on Linux/macOS/Windows (22.13.0 failed on Windows) | Repeat final installed artifact/minimum matrix on the final candidate; verify main CI. |
 | Security | PR #27 BetterLeaks; PR #31 least privilege, config-only mode and operation inventory | Final upstream semantics/output review, complete metadata/attachment/log/rights audit and final scan. |
 | Observability | PRs #29/#30/#32 typed causes, local sink and executable regression; #33 installed regression | Final review of all categories, overhead evidence and support process. |
 | Packaging | PR #33 clean offline package, exact runtime graph, repeated pack and uninstall; actual stdio on staged host folders | Official MCPB archive validation, named host acceptance, complete third-party notices, upgrade/rollback and final artifact hashes. |
