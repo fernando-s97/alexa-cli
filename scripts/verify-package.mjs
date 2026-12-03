@@ -182,11 +182,16 @@ try {
   const manifests = stageHostManifests(hosts, installed, pkg.version, pkg.engines.node);
   // Resolve only the documented host tokens against the isolated staging root.
   // This tests local stdio launch, not the real host's expansion implementation/UI.
-  for (const host of ['openai', 'claude', 'antigravity', 'mcpb']) {
+  const launches = {
+    openai: manifests.openai['mcp.json'].mcpServers.alexa,
+    cursor: manifests.cursor['mcp.json'].mcpServers.alexa,
+    claude: manifests.claude['.mcp.json'].mcpServers.alexa,
+    antigravity: manifests.antigravity['mcp_config.json'].mcpServers.alexa,
+    mcpb: manifests.mcpb['manifest.json'].server.mcp_config,
+  };
+  for (const [host, candidate] of Object.entries(launches)) {
     const directory = path.join(hosts, host);
-    const candidate = host === 'mcpb' ? manifests.mcpb['manifest.json'].server.mcp_config :
-      manifests[host][host === 'openai' ? 'mcp.json' : host === 'claude' ? '.mcp.json' : 'mcp_config.json'].mcpServers.alexa;
-    const args = candidate.args.map(arg => arg.replace(/^\$\{(?:PLUGIN_ROOT|CLAUDE_PLUGIN_ROOT|__dirname)\}/, directory));
+    const args = candidate.args.map(arg => arg.replace(/^\$\{(?:PLUGIN_ROOT|CURSOR_PLUGIN_ROOT|CLAUDE_PLUGIN_ROOT|__dirname)\}/, directory));
     assert.equal(path.normalize(args[0]), path.join(directory, 'server/bin/alexa-cli.js'));
     const client = new Client({ name: 'private-host-launch-fixture', version: '1' });
     const transport = new StdioClientTransport({ command: process.execPath, args, cwd: directory,

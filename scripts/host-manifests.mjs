@@ -33,6 +33,8 @@ export function generateHostManifests(version, minimum) {
   return {
     openai: { 'plugin.json': { $schema: pluginSchema, ...common, repository: repo },
       'mcp.json': { $schema: mcpSchema, ...mapping({ ...launch('${PLUGIN_ROOT}', true), cwd: '${PLUGIN_ROOT}' }) } },
+    cursor: { '.cursor-plugin/plugin.json': { ...common, repository: repo },
+      'mcp.json': mapping(launch('${CURSOR_PLUGIN_ROOT}')) },
     claude: { '.claude-plugin/plugin.json': { ...common, repository: repo,
       userConfig: { permissions: configurable } },
       '.mcp.json': mapping({ ...launch('${CLAUDE_PLUGIN_ROOT}'), env: { ALEXA_PERMISSIONS: '${user_config.permissions}' } }) },
@@ -57,6 +59,9 @@ export function stageHostManifests(destination, installed, version, minimum) {
     if (!['manual', 'registry'].includes(host)) {
       fs.cpSync(installed, path.join(dir, 'server'), { recursive: true, dereference: true });
       assert.ok(fs.existsSync(path.join(dir, entry)));
+      for (const file of ['README.md', 'LICENSE']) {
+        fs.copyFileSync(path.join(installed, file), path.join(dir, file));
+      }
     }
   }
   return manifests;
