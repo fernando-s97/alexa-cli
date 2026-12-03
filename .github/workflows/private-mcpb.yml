@@ -1,5 +1,11 @@
+# Builds the npm package and MCPB archive and validates them. On pushes to main
+# it also creates artifact attestations (build provenance) for both files. Each
+# attestation is signed through the Sigstore public-good instance and is a
+# public record. Nothing else is published or uploaded (issue #42, #26 amendment).
 name: Private MCPB archive rehearsal
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
     paths:
@@ -14,6 +20,11 @@ jobs:
   archive:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      package_name: ${{ steps.subjects.outputs.package_name }}
+      package_digest: ${{ steps.subjects.outputs.package_digest }}
+      archive_name: ${{ steps.subjects.outputs.archive_name }}
+      archive_digest: ${{ steps.subjects.outputs.archive_digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -40,6 +51,49 @@ jobs:
         run: |
           set -euo pipefail
           export ALEXA_PRIVATE_ARTIFACT_DIR="$RUNNER_TEMP/alexa-private"
-          trap 'rm -rf "$ALEXA_PRIVATE_ARTIFACT_DIR" "$RUNNER_TEMP/mcpb-tool" "$RUNNER_TEMP/mcpb-extracted"' EXIT
           npm run package:verify
           node scripts/verify-mcpb.mjs "$ALEXA_PRIVATE_ARTIFACT_DIR" "$RUNNER_TEMP/mcpb-tool/manifest.schema.json" "$RUNNER_TEMP/mcpb-extracted"
+      - name: Identify the two verified artifacts
+        id: subjects
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/alexa-private"
+          record_subject() {
+            local label=$1
+            shift
+            [[ $# == 1 && -f "$1" ]] || return 1
+            local name=${1#./}
+            [[ "$name" =~ ^[a-zA-Z0-9._+-]+$ ]] || return 1
+            local checksum
+            checksum=$(sha256sum -- "$1")
+            echo "${label}_name=$name" >> "$GITHUB_OUTPUT"
+            echo "${label}_digest=sha256:${checksum%% *}" >> "$GITHUB_OUTPUT"
+          }
+          record_subject package ./*.tgz
+          record_subject archive ./*.mcpb
+      - name: Remove local artifacts
+        if: always()
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/alexa-private" "$RUNNER_TEMP/mcpb-tool" "$RUNNER_TEMP/mcpb-extracted"
+
+  attest:
+    needs: archive
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Attest the npm package
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ needs.archive.outputs.package_name }}
+          subject-digest: ${{ needs.archive.outputs.package_digest }}
+      - name: Attest the MCPB archive
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ needs.archive.outputs.archive_name }}
+          subject-digest: ${{ needs.archive.outputs.archive_digest }}
