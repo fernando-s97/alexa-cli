@@ -23,7 +23,7 @@ const previous = artifact(prior), candidate = artifact(next);
 assert.notEqual(previous.sha256, candidate.sha256, 'Expected distinct private builds');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'alexa-rollback-'));
 const npm = process.env.npm_execpath;
-assert.ok(npm, 'Run from npm exec');
+assert.ok(npm, 'Run npm run package:rollback');
 const exec = args => execFileSync(process.execPath, [npm, ...args], { cwd: temp, encoding: 'utf8', timeout: 120000, maxBuffer: 32 * 1024 * 1024 });
 const cache = path.join(temp, 'cache');
 const entry = path.join(temp, 'node_modules/alexa-cli/bin/alexa-cli.js');
