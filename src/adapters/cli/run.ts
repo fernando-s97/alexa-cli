@@ -1,5 +1,5 @@
 import { Command, CommanderError, Option } from 'commander';
-import { createRequire } from 'node:module';
+import { packageVersion } from '../../shared/version';
 import { COMMANDS } from '../../application/operations/catalog';
 import { administrativeFailure } from '../../application/administration/operations';
 import { createApplicationRuntime, type RuntimeOptions } from '../../bootstrap/runtime';
@@ -11,7 +11,6 @@ import { diagnosticSink } from '../stdio/observability';
 import type { Dependencies } from '../../infrastructure/alexa/types';
 import type { ExecutionResult } from '../../application/executor';
 
-const packageVersion = (createRequire(__filename)('../../../../package.json') as { version: string }).version;
 const MAX_INPUT_BYTES = 1024 * 1024;
 type Parsed = { operation?: string; input: Record<string, unknown>; configurationInput?: boolean;
   configPath?: string; pretty?: boolean; help?: string; version?: string };
