@@ -14,6 +14,8 @@ on:
       - 'scripts/host-manifests.mjs'
       - 'scripts/verify-package.mjs'
       - 'package.json'
+      - 'package-lock.json'
+      - '.nvmrc'
 permissions:
   contents: read
 jobs:

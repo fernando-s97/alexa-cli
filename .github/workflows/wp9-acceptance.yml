@@ -1,4 +1,4 @@
-name: Minimum runtime and private rollback rehearsal
+name: Private rollback rehearsal
 on:
   workflow_dispatch:
   pull_request:
@@ -12,35 +12,10 @@ on:
       - 'test/**'
       - 'package.json'
       - 'package-lock.json'
+      - '.nvmrc'
 permissions:
   contents: read
 jobs:
-  minimum:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: '22.17.0'
-          cache: npm
-      - run: node -e "if(process.versions.node!=='22.17.0') process.exit(1)"
-      - name: Verify path and handle filesystem identity on the candidate runtime
-        run: node -e "const f=require('node:fs'),p=require('node:path').join(require('node:os').tmpdir(),'alexa-stat-'+require('node:crypto').randomUUID());try{f.writeFileSync(p,'fixture',{mode:384});const fd=f.openSync(p,'r');try{const a=f.lstatSync(p),b=f.fstatSync(fd);console.log(JSON.stringify({node:process.versions.node,uv:process.versions.uv,platform:process.platform,deviceEqual:a.dev===b.dev,inodeEqual:a.ino===b.ino}));if(a.dev!==b.dev||a.ino!==b.ino)process.exitCode=1;}finally{f.closeSync(fd)}}finally{f.rmSync(p,{force:true})}"
-      - run: npm install --package-lock-only --ignore-scripts
-      - run: git diff --exit-code -- package-lock.json
-      - run: npm ci --ignore-scripts
-      - run: node scripts/verify-upstream.mjs
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run package:verify
   rollback:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -65,4 +40,4 @@ jobs:
           git worktree add --detach "$baseline" ef1606b4b920b43611f54cf07f6f0d4efec82748
           (cd "$baseline" && npm ci --offline --ignore-scripts && ALEXA_PRIVATE_ARTIFACT_DIR="$previous" npm run package:verify)
           ALEXA_PRIVATE_ARTIFACT_DIR="$candidate" npm run package:verify
-          npm exec --offline --ignore-scripts -- node scripts/verify-rollback.mjs "$previous" "$candidate"
+          npm run package:rollback -- "$previous" "$candidate"

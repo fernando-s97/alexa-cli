@@ -80,8 +80,13 @@ Review the compatibility changes and residual risks before merging. No live Amaz
 
 The owner requested one Node version. Pin 24.22.3 (Krypton LTS, November 11 security release: https://nodejs.org/en/blog/release/v24.22.3). Node 24 has already passed the previous Linux compatibility job and remains supported until April 2028; Node 26 is a newer LTS but has not been exercised in this repository. Keep OS coverage while removing the multi-version runtime matrix. Future security updates must update the exact pins together and pass CI. The existing @types/node 22 package is a conservative compile-time API surface, not a second runtime; its upgrade belongs to dependency review rather than this runtime-only change.
 
-### Runtime compatibility and reference support (owner policy, 2026-12-01)
+### Runtime compatibility and reference support (historical owner policy, 2026-12-01; superseded below)
 
 [Issue #26](https://github.com/fernando-s97/alexa-cli/issues/26) supersedes the earlier exact-engine/engine-strict policy. The selected candidate reference is Node 22.23.5, pinned in .nvmrc and checked by normal CI on Linux, macOS and Windows. The package declares >=22.17.0 as an advisory lower bound (raised from the initial 22.13.0 candidate after it failed native file identity tests on Windows; see [WP9 runtime evidence](../wp9-runtime-rollback.md)); consumer settings and dependency engines may still restrict installation. Outside the exact reference, use is best effort, not supported/certified. No version-only runtime blockade. Keep ignore-scripts and all independent security checks. Review security patches and lifecycle at each update; use a patched runtime rather than an old lower-bound release for ordinary operation.
 
 Evidence: [runtime spike](https://github.com/fernando-s97/alexa-cli/actions/runs/46751946344) passed on Linux 22.13.0 and Linux/Windows 22.23.5; macOS pending at the time of this proposal. [npm lockfile and typings preflight](https://github.com/fernando-s97/alexa-cli/actions/runs/46752868672) passed with Node 22 typings on Linux. The old policy-specific tests were excluded only from the spikes, not from normal CI. The production candidate requires a full clean CI run with updated tests and exact reference on all three platforms. A clean installed-artifact test remains a WP8/WP9 gate. No additional major is promised.
+
+
+### One Node baseline (2026-12-03)
+
+The minimum in `.nvmrc` is the single CI runtime on Linux, macOS, and Windows. The package and lockfile declare the same advisory lower bound without engine-strict. Use a security-patched Node release at or above the floor for day-to-day use. The regular CI jobs preserve the platform checks; the separate WP9 workflow retains only the rollback rehearsal.
