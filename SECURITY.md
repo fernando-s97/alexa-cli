@@ -2,7 +2,7 @@
 
 This is an independent, unofficial pre-V1 integration. The only reference runtime is the exact version in .nvmrc; other versions are best effort. There is no released supported version, guaranteed maintenance window or security-response SLA yet.
 
-Report suspected vulnerabilities privately to the repository maintainer through GitHub private vulnerability reporting if enabled, or through a private maintainer-approved channel. Do not post exploit payloads, raw credentials, registration, account identifiers, device information, provider logs or private configuration in issues, PRs or Actions. If a private reporting channel is not available, contact the maintainer privately before providing details. Do not assume private vulnerability reporting is enabled.
+Use [Report a vulnerability](https://github.com/fernando-s97/alexa-cli/security/advisories/new) to submit suspected vulnerabilities privately to the maintainer through GitHub. Do not post exploit payloads, raw credentials, registration, account identifiers, device information, provider logs or private configuration in issues, PRs or Actions. If a private reporting channel is not available, contact the maintainer privately before providing details.
 
 Include the exact commit, platform/architecture, Node/npm version, safe operation/error codes and minimal synthetic reproduction. If a credential might be exposed, stop the affected process and revoke or rotate it with the account/backend owner; do not submit the credential. Do not test on another person's account or physical devices. Never conduct live destructive acceptance.
 
