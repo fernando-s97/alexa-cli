@@ -33,6 +33,8 @@ export function generateHostManifests(version, minimum) {
   return {
     openai: { 'plugin.json': { $schema: pluginSchema, ...common, repository: repo },
       'mcp.json': { $schema: mcpSchema, ...mapping({ ...launch('${PLUGIN_ROOT}', true), cwd: '${PLUGIN_ROOT}' }) } },
+    cursor: { '.cursor-plugin/plugin.json': { ...common, repository: repo },
+      'mcp.json': mapping(launch('${CURSOR_PLUGIN_ROOT}')) },
     claude: { '.claude-plugin/plugin.json': { ...common, repository: repo,
       userConfig: { permissions: configurable } },
       '.mcp.json': mapping({ ...launch('${CLAUDE_PLUGIN_ROOT}'), env: { ALEXA_PERMISSIONS: '${user_config.permissions}' } }) },
