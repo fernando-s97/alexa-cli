@@ -40,4 +40,4 @@ jobs:
           git worktree add --detach "$baseline" ef1606b4b920b43611f54cf07f6f0d4efec82748
           (cd "$baseline" && npm ci --offline --ignore-scripts && ALEXA_PRIVATE_ARTIFACT_DIR="$previous" npm run package:verify)
           ALEXA_PRIVATE_ARTIFACT_DIR="$candidate" npm run package:verify
-          npm exec --offline --ignore-scripts -- node scripts/verify-rollback.mjs "$previous" "$candidate"
+          node scripts/verify-rollback.mjs "$previous" "$candidate"
