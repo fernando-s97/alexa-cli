@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { execFile } from 'node:child_process';
+import childProcess, { execFile, type SpawnOptionsWithoutStdio } from 'node:child_process';
 import { promisify } from 'node:util';
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, rmdir, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -368,3 +368,76 @@ void test('credential subprocess diagnostics distinguish failures without leakin
     return true;
   });
 }));
+
+void test('credential pipe and child errors report the failed boundary without exposing the underlying error', async t => {
+  const spawn = childProcess.spawn;
+  const fixture = command('-e', 'process.stdin.resume();setInterval(()=>{},1000)');
+  for (const channel of ['stdin', 'stdout', 'stderr', 'child'] as const) {
+    await t.test(channel, async subtest => {
+      const mocked = subtest.mock.method(childProcess, 'spawn',
+        (file: string, args: string[], options: SpawnOptionsWithoutStdio) => {
+          const child = spawn(file, args, options);
+          child.once('spawn', () => {
+            queueMicrotask(() => {
+              const error = new Error('SYNTHETIC-ONLY');
+              if (channel === 'child') child.emit('error', error);
+              else child[channel].destroy(error);
+            });
+          });
+          return child;
+        });
+      const store = new CommandCredentialStore({ read: fixture, write: fixture });
+      const expectedReason = channel === 'child' ? 'unknown' : channel + '_failure';
+      const operation = channel === 'stdin' ? 'write' : 'read';
+      let diagnostic;
+      if (operation === 'write') {
+        const result = await store.write(fixtureRegistration);
+        assert.equal(result.state, 'uncertain');
+        diagnostic = result.diagnostic;
+      } else {
+        try { await store.read(); } catch (error) {
+          assert.ok(error instanceof OperationError);
+          assert.equal(error.code, 'CREDENTIAL_STORE_UNAVAILABLE');
+          diagnostic = error.diagnostic;
+        }
+      }
+      assert.ok(diagnostic?.component === 'credential_store');
+      assert.equal(diagnostic.operation, operation);
+      assert.equal(diagnostic.reason, expectedReason);
+      assert.equal(diagnostic.dispatch, 'possibly_dispatched');
+      assert.equal(diagnostic.timeoutMs, 15000);
+      assert.ok(Number.isSafeInteger(diagnostic.elapsedMs));
+      assert.doesNotMatch(JSON.stringify(diagnostic), /SYNTHETIC-ONLY/);
+      assert.equal(mocked.mock.callCount(), 1);
+    });
+  }
+});
+
+void test('credential reader preserves the terminating signal', { skip: process.platform === 'win32' }, async () => {
+  const store = new CommandCredentialStore({
+    read: command('-e', 'process.kill(process.pid,"SIGTERM")'), write: command(),
+  });
+  await assert.rejects(store.read(), (error: unknown) => {
+    assert.ok(error instanceof OperationError && error.diagnostic?.component === 'credential_store');
+    assert.equal(error.diagnostic.reason, 'terminated');
+    assert.equal(error.diagnostic.signal, 'SIGTERM');
+    assert.equal(error.diagnostic.dispatch, 'possibly_dispatched');
+    return true;
+  });
+});
+
+void test('relative credential commands and oversized registration fail before dispatch', async () => {
+  const reader = { ...command(), command: 'relative-command' };
+  const store = new CommandCredentialStore({ read: reader, write: command() }, {}, { maxBytes: 8 });
+  for (const [reason, execute] of [
+    ['invalid_path', () => store.read()],
+    ['input_limit', () => store.write(fixtureRegistration)],
+  ] as const) {
+    await assert.rejects(execute(), (error: unknown) => {
+      assert.ok(error instanceof OperationError && error.diagnostic?.component === 'credential_store');
+      assert.equal(error.diagnostic.reason, reason);
+      assert.equal(error.diagnostic.dispatch, 'not_dispatched');
+      return true;
+    });
+  }
+});
