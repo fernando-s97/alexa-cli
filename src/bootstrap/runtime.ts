@@ -1,7 +1,7 @@
 import { ConfigurationService, type ConfigurationRepository } from '../application/configuration/contract';
 import { AuthenticationService, RegistrationAuthority, type BrowserLogin, type StoreFactory, type VerifyRegistration } from '../application/authentication/service';
 import { createAuthoritativeSessionManager } from '../application/authentication/session-manager';
-import { createAdministrativeExecutor, ADMIN_BY_NAME, OPERATIONS } from '../application/administration/operations';
+import { administrativeFailure, createAdministrativeExecutor, ADMIN_BY_NAME, OPERATIONS } from '../application/administration/operations';
 import { createExecutor, type OperationExecutor } from '../application/executor';
 import { createAlexaGateway } from '../infrastructure/alexa/gateway';
 import { FileConfigurationRepository } from '../infrastructure/configuration/file-repository';
@@ -13,6 +13,7 @@ import type { Dependencies } from '../infrastructure/alexa/types';
 import { createLaunchPolicy, type AuthorizationPolicy, type Transport } from '../security/authorization';
 import { createObserver, noObserver, parseLogLevel, failureAttributes, type ObservationSink } from '../shared/observability';
 import { performance } from 'node:perf_hooks';
+import { isBoundedInput } from '../security/input-boundary';
 
 export interface RuntimeOptions {
   transport: Transport;
@@ -105,7 +106,8 @@ export function createApplicationRuntime(deps: Pick<Dependencies, 'createAlexaRe
       const start = performance.now();
       observer.event('operation', 'start');
       try {
-        const result = await (ADMIN_BY_NAME.has(name) ? admin.execute(name, input) : alexa.execute(name, input));
+        const result = !isBoundedInput(input) ? administrativeFailure('INVALID_INPUT') :
+          await (ADMIN_BY_NAME.has(name) ? admin.execute(name, input) : alexa.execute(name, input));
         observer.event('operation', result.ok ? 'ok' : result.kind === 'forbidden' ? 'denied' : 'error',
           { elapsedMs: performance.now() - start, ...(result.ok ? {} : { diagnosticId: result.diagnostic?.id, reason: result.diagnostic?.reason ?? result.code }) });
         return result;

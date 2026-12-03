@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import test from 'node:test';
@@ -7,7 +9,7 @@ import { OPERATIONS } from '../src/application/administration/operations';
 import type { AuthorizationPolicy } from '../src/security/authorization';
 import { createMcpServer } from '../src/adapters/mcp/server';
 import type { Dependencies } from '../src/infrastructure/alexa/types';
-import { REFRESH_SENTINEL, createHarness, installNetworkGuard, fixtureOptions, type FixtureRuntimeOptions } from './helpers';
+import { REFRESH_SENTINEL, ROOT, createHarness, installNetworkGuard, fixtureOptions, type FixtureRuntimeOptions } from './helpers';
 
 installNetworkGuard();
 
@@ -246,10 +248,17 @@ void test('MCP publishes output schema and conservative effects and returns stru
   const harness = createHarness();
   const { client, close } = await connect(harness.deps);
   try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string };
+    assert.deepEqual(client.getServerVersion(), { name: 'alexa-cli', version: pkg.version });
     const tools = (await client.listTools()).tools;
     const read = tools.find(tool => tool.name === 'getDevices');
     const write = tools.find(tool => tool.name === 'sendSequenceCommand');
     assert.equal(read?.annotations?.readOnlyHint, true);
+    assert.equal(read?.annotations?.idempotentHint, false);
+    assert.match(read?.description ?? '', /devices:read/);
+    const network = tools.find(tool => tool.name === 'getDeviceWifiDetails');
+    assert.equal(network?.annotations?.readOnlyHint, true);
+    assert.match(network?.description ?? '', /private network details/);
     assert.equal(write?.annotations?.readOnlyHint, false);
     assert.equal(write?.annotations?.destructiveHint, true);
     assert.equal(write?.annotations?.idempotentHint, false);

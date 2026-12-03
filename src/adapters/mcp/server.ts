@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { packageVersion } from '../../shared/version';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { OPERATIONS } from '../../application/administration/operations';
@@ -11,7 +12,7 @@ import { diagnosticSink } from '../stdio/observability';
 
 export function createMcpServer(deps: Dependencies, options: Omit<RuntimeOptions, 'transport'> = {},
                                  supplied?: ApplicationRuntime): McpServer {
-  const server = new McpServer({ name: 'alexa-cli', version: '0.1.0' });
+  const server = new McpServer({ name: 'alexa-cli', version: packageVersion });
   const runtime = supplied ?? createApplicationRuntime(deps, { ...options, transport: 'mcp',
     observationSink: options.observationSink ?? diagnosticSink(deps.env, deps.stderr) });
   for (const operation of OPERATIONS) {
