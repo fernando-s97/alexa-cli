@@ -1,6 +1,6 @@
 # WP8 private package rehearsal
 
-No public artifact, npm publish, registry registration, release or visibility change. The repository and generated package remain private.
+No public artifact, npm publish, registry registration, release or visibility change. The source repository is public following the owner decision in #41. Package rehearsals use local artifacts.
 
 Run `npm ci --ignore-scripts` then `npm run package:verify` at the reference Node version. The script compiles in a fresh temporary directory, stages only runtime JavaScript, bin, command reference and generated third-party inventory, and installs the locked production graph from the existing npm cache without lifecycle scripts. The package bundles direct runtime dependencies and their resolved runtime tree, rather than relying on root-only npm overrides to apply in a downstream consumer. It validates the physical runtime graph against the committed lock, then verifies the clean installed graph matches the staged one. This deliberately does not publish or depend on ownership of a public npm name.
 
@@ -18,10 +18,10 @@ The private artifact rehearsal generates host-specific directories from the same
 | Surface | Generated route | Source / limitation |
 | --- | --- | --- |
 | OpenAI Codex / ChatGPT desktop-local | root plugin.json + mcp.json, Agent Plugins 1.0.0, local stdio | [Portable packaging](https://developers.openai.com/plugins/build/plugins), [desktop-only eligibility](https://developers.openai.com/plugins/deploy/desktop-only). No partner allowlisting claimed; cloud execution unsupported. |
-| Claude Code / supported Cowork desktop | .claude-plugin/plugin.json and .mcp.json, CLAUDE_PLUGIN_ROOT and nonsecret user-config permission setting | [Manifest reference](https://code.claude.com/docs/en/plugins/manifest-reference). Actual CLI validation and desktop/Cowork install not executed here. |
+| Claude Code / supported Cowork desktop | .claude-plugin/plugin.json and .mcp.json, CLAUDE_PLUGIN_ROOT and nonsecret user-config permission setting | [Manifest reference](https://code.claude.com/docs/en/plugins/manifest-reference). On macOS arm64, Claude Code 2.1.329 recognized the generated stdio manifest in its validator. A separate local MCP registration connected to the staged executable and was removed. Desktop and Cowork UI installation remain untested. |
 | Claude Desktop | MCPB 0.3 manifest and staged runtime folder | [Manifest](https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md), [MCPB CLI](https://github.com/modelcontextprotocol/mcpb/blob/main/CLI.md). Bundle archive and real desktop installation remain separate gates. |
 | Antigravity App/IDE/CLI | root plugin.json and mcp_config.json, PLUGIN_ROOT local launch | [Authoring](https://antigravity.google/docs/build-plugins/). Real host install and individual surface execution not tested. |
-| Cursor editor/CLI | manual mcp.json configuration | [Official MCP docs](https://cursor.com/docs/mcp). Full marketplace plugin manifest requirements not independently confirmed; do not invent a compatibility claim. |
+| Cursor editor/CLI | manual mcp.json or staged local plugin | The [plugin reference](https://docs.grok.com/build/agents-window/reference/plugins#mcp-servers) documents .cursor-plugin/plugin.json, root mcp.json and the CURSOR_PLUGIN_ROOT token. Package verification resolves the token against the staged install and checks discovery and permission denial. Cursor Agent 2026.11.13-eacade1 recognized the manual workspace entry and required operator approval before listing tools. Its list-tools command did not find the plugin-prefixed server loaded with --plugin-dir. Editor UI and plugin discovery remain unverified. |
 | VS Code | manual MCP configuration | [VS Code MCP docs](https://code.visualstudio.com/docs/agent-customization/mcp-servers). Real host not tested. |
 | MCP Registry | server.json custom installation metadata | [Registry metadata](https://github.com/modelcontextprotocol/registry/blob/main/docs/reference/server-json/generic-server-json.md). No public package identifier, download location, namespace ownership or publication claimed. |
 
