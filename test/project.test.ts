@@ -73,7 +73,7 @@ void test('the cookie override still parses cookie headers', () => {
 
 void test('documents install, login, examples, and exit codes', () => {
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
-  assert.match(readme, /npm ci --ignore-scripts/);
+  assert.match(readme.replace(/\r\n/g, '\n'), /```sh\nnpm ci\nnpm run build\n```/);
   assert.match(readme, /external credential store/i);
   assert.match(readme, /config status/);
   assert.match(readme, /config validate/);
@@ -184,17 +184,15 @@ void test('generated command reference is synchronized with the registry', () =>
   assert.equal(normalizeEol(generated.stdout), normalizeEol(fs.readFileSync(path.join(ROOT, 'docs/commands.md'), 'utf8')));
 });
 
-void test('advisory Node minimum and exact CI reference remain distinct', () => {
+void test('Node minimum is the exact CI reference', () => {
   const reference = fs.readFileSync(path.join(ROOT, '.nvmrc'), 'utf8').trim();
   assert.match(reference, /^22\.\d+\.\d+$/);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { engines: { node: string } };
   const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8')) as {
     packages: Record<string, { engines?: { node?: string } }>;
   };
-  assert.equal(pkg.engines.node, '>=22.17.0');
+  assert.equal(pkg.engines.node, '>=' + reference);
   assert.equal(lock.packages[''].engines?.node, pkg.engines.node);
-  const [, minor, patch] = reference.split('.').map(Number);
-  assert.ok(minor > 17 || (minor === 17 && patch >= 0));
   const npmrc = fs.readFileSync(path.join(ROOT, '.npmrc'), 'utf8');
   assert.doesNotMatch(npmrc, /^\s*engine-strict\s*=\s*true\s*$/mi);
   assert.match(npmrc, /^ignore-scripts=true\s*$/m);
@@ -202,6 +200,9 @@ void test('advisory Node minimum and exact CI reference remain distinct', () => 
   assert.equal((ci.match(/node-version-file: \.nvmrc/g) ?? []).length, 2);
   assert.equal((ci.match(/Verify exact reference runtime in CI/g) ?? []).length, 2);
   assert.doesNotMatch(ci, /node-version:/);
+  const rollback = fs.readFileSync(path.join(ROOT, '.github/workflows/wp9-acceptance.yml'), 'utf8');
+  assert.equal((rollback.match(/node-version-file: \.nvmrc/g) ?? []).length, 1);
+  assert.doesNotMatch(rollback, /node-version:|^ {2}minimum:/m);
 });
 
 void test('V1 source has no legacy credential ingress or raw export adapter', () => {

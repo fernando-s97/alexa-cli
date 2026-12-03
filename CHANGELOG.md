@@ -4,7 +4,7 @@
 
 - Shared CLI and stdio MCP core; explicit authentication and external credential commands.
 - Authoritative credential reads, verified writes and fail-closed configuration handling.
-- Node 22.23.5 reference runtime and advisory >=22.17.0 minimum; no project engine-strict.
+- The Node minimum in `.nvmrc` is also the exact CI runtime on all three platforms; no project engine-strict.
 - Permanent BetterLeaks scan with synthetic positive and negative controls.
 - Versioned local observability, causal WRITE_UNCERTAIN diagnostics and no automatic replay.
 - Explicit least-privilege launch grants and isolated operator configuration mode.

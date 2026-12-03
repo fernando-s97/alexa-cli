@@ -6,18 +6,16 @@
 
 Independent, unofficial local-first application for Amazon Alexa. This project is not affiliated with, endorsed by, or supported by Amazon. It uses unofficial endpoints and browser authentication, which may change or stop working; review applicable service terms and only use accounts and devices you are authorized to control. The pre-V1 source is publicly available under [Apache-2.0](LICENSE). No marketplace submission or public package is available. CLI and MCP stdio share configuration, authentication, authorization and the operation catalog. No cloud deployment or public proxy is required.
 
-## Install
+## Build from source
 
-The reference runtime for development, CI and support is Node.js 22.23.5 (see `.nvmrc`). The package declares Node.js >=22.17.0 as an advisory compatibility floor, the lowest release validated by the complete suite and installed package on Linux, macOS and Windows; other versions are best effort and are not certified. Use a security-patched runtime. The project does not impose engine-strict. Consumer npm settings and dependencies may still restrict installation. For reproducible development, use the exact reference runtime. Clone the repository, then:
+Clone this repository, then open a terminal in the checkout. Use a security-patched Node.js release that meets the minimum in [`.nvmrc`](.nvmrc). CI tests that exact minimum on Linux, macOS, and Windows.
 
 ```sh
-npm ci --ignore-scripts
+npm ci
 npm run build
-npm test
-node bin/alexa-cli.js --help
 ```
 
-Private artifact rehearsal: run `npm run package:verify` after installation. To retain the offline npm archive and host staging directories, set `ALEXA_PRIVATE_ARTIFACT_DIR` to a new absolute local directory. Verify the archive SHA-256 against its integrity metadata before installing it with `npm install --offline --ignore-scripts /absolute/path/to/archive.tgz` in an empty trusted consumer directory. See [private packaging and host status](docs/wp8-private-package.md). Install from this checkout or its verified archive. The public npm name `alexa-cli` belongs to a different project.
+Verify the build with `node bin/alexa-cli.js --help`. To run the test suite, use `npm test`.
 
 Use an absolute Node executable and absolute path to `bin/alexa-cli.js` for consumers. Examples below abbreviate the entry point as `alexa-cli`.
 
