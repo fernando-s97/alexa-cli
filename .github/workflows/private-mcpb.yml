@@ -7,6 +7,7 @@ on:
       - '.github/workflows/private-mcpb.yml'
       - 'scripts/host-manifests.mjs'
       - 'scripts/verify-package.mjs'
+      - 'package.json'
 permissions:
   contents: read
 jobs:

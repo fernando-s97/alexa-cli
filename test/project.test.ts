@@ -191,10 +191,10 @@ void test('advisory Node minimum and exact CI reference remain distinct', () => 
   const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8')) as {
     packages: Record<string, { engines?: { node?: string } }>;
   };
-  assert.equal(pkg.engines.node, '>=22.13.0');
+  assert.equal(pkg.engines.node, '>=22.17.0');
   assert.equal(lock.packages[''].engines?.node, pkg.engines.node);
   const [, minor, patch] = reference.split('.').map(Number);
-  assert.ok(minor > 13 || (minor === 13 && patch >= 0));
+  assert.ok(minor > 17 || (minor === 17 && patch >= 0));
   const npmrc = fs.readFileSync(path.join(ROOT, '.npmrc'), 'utf8');
   assert.doesNotMatch(npmrc, /^\s*engine-strict\s*=\s*true\s*$/mi);
   assert.match(npmrc, /^ignore-scripts=true\s*$/m);
