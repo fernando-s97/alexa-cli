@@ -49,7 +49,19 @@ function inventory(directory) {
     const expected = lock.packages[key];
     assert.ok(expected && expected.version === manifest.version, 'Runtime dependency differs from committed lock: ' + key);
     assert.notEqual(expected.dev, true, 'Development-only package in production tree: ' + key);
-    const licenseFiles = fs.readdirSync(location).filter(name => /^(?:licen[cs]e|copying|notice)(?:[._-]|$)/i.test(name)).sort();
+    const licenseFiles = fs.readdirSync(location).filter(name => /^(?:licen[cs]e|copying|notice|MIT_License)(?:[._-]|$)/i.test(name)).sort();
+    const embedded = { 'cookie-signature@1.0.7': ['Readme.md','1621ed10d0b2f865eb8608e0474a356cf7a9737a384b6593b61b30a9f6e50366'],
+      'isarray@1.0.0': ['README.md','ff138e683771b187f3629c383db72ee7d632009010a36d08e18e8d2a34222ec7'] }[manifest.name + '@' + manifest.version];
+    if (embedded) {
+      assert.equal(sha256(path.join(location, embedded[0])), embedded[1], 'Embedded license text changed');
+      licenseFiles.push(embedded[0]);
+    }
+    // https@1.0.0 is metadata-only; Node resolves the built-in module, not this package.
+    // Preserve its exact attribution metadata without inventing an absent ISC copyright notice.
+    if (manifest.name === 'https' && manifest.version === '1.0.0') {
+      assert.deepEqual(fs.readdirSync(location), ['package.json']);
+      assert.equal(manifest.license, 'ISC');
+    }
     entries.set(key, { name: manifest.name, version: manifest.version, license: expected.license ?? 'UNDECLARED', licenseFiles });
     descend(location);
   }
@@ -85,6 +97,7 @@ try {
   npm(stage, ['ci', '--omit=dev', '--offline', '--ignore-scripts', '--no-audit', '--no-fund']);
   const staged = inventory(stage);
   log(JSON.stringify({ kind: 'license_review_inventory', missing: [...staged].filter(([, value]) => !value.licenseFiles.length).map(([key, value]) => ({ path: key, ...value })) }));
+  assert.deepEqual([...staged].filter(([, value]) => !value.licenseFiles.length).map(([key]) => key), ['node_modules/https'], 'Unexpected dependency without license text; review required');
   for (const name of Object.keys(pkg.dependencies)) assert.ok(staged.has('node_modules/' + name), 'Missing bundled direct dependency');
   fs.mkdirSync(path.join(stage, 'bin'));
   fs.mkdirSync(path.join(stage, 'dist'));
@@ -104,7 +117,10 @@ try {
       if (!fs.statSync(location).isFile()) return [];
       return ['---', '', key + '@' + value.version + ' / ' + file, '', fs.readFileSync(location, 'utf8'), ''];
     })),
-    '', 'This inventory is not a legal conclusion; any missing or incomplete upstream license text must be resolved before external distribution.', ''].join('\n');
+    '', '## Metadata-only dependency exception', '',
+    'https@1.0.0 declares ISC and contains only package.json; it ships no implementation. Node uses its built-in https module. Original metadata follows; no absent copyright/license text has been invented.', '',
+    fs.readFileSync(path.join(stage, 'node_modules/https/package.json'), 'utf8'),
+    '', 'This inventory is not a legal conclusion; the metadata-only exception and redistribution rights remain subject to final review.', ''].join('\n');
   fs.writeFileSync(path.join(stage, 'THIRD_PARTY_NOTICES.md'), notices);
   // The audited runtime tree is bundled: consumer npm overrides cannot silently replace it.
   // private=true remains intentional; this is a local/private rehearsal, not npm publishing.
