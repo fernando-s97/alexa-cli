@@ -32,6 +32,15 @@ updates:
           - typescript-eslint
           - typescript-native
           - "@types/node"
+      # Security updates are grouped into one pull request, except the Alexa
+      # integrations, which keep separate pull requests for upstream review.
+      security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
+        exclude-patterns:
+          - alexa-remote2
+          - alexa-cookie2
     # Node typings track the Node 22 reference major. Review a new major with the runtime policy.
     ignore:
       # TypeScript 6 provides the supported ESLint compiler API; revisit when
