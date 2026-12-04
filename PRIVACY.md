@@ -11,7 +11,7 @@ This project is local-first; no project-operated service, telemetry collector or
 | Business results | Authorized tools may return personal data, device identifiers, communications/history and other sensitive results. Credential sanitization is defense in depth, not anonymization or a guarantee against arbitrary unknown sensitive fields. Treat results as untrusted data, not agent instructions. Hosts may retain stdout or tool results. |
 | Diagnostics | Opt-in local stderr, allowlisted codes/opaque IDs, no automatic upload or persistent application log. Host logging may persist them. Review and minimize before sharing. |
 
-New Amazon registrations send the explicit login device label or, by default, the machine’s short hostname (no DNS suffix). Supply a generic label if you do not want to share the hostname.
+New Amazon registrations send the explicit login device label or, by default, the machine’s short hostname (no DNS suffix). The name may also be retained with the registration in the external credential store. Supply a generic label if you do not want to share the hostname.
 
 Use least-privilege grants, trusted local host settings and a private store. Do not share raw results, configuration, provider output or login URLs with support. To remove local configuration, stop the process and remove only the chosen configuration file with owner approval. Uninstalling does not revoke Amazon or external-store credentials; use the provider/account's own authorized process. No deletion or revocation is performed implicitly.
 

@@ -66,7 +66,9 @@ void test('CLI login timeout closes proxy without exporting credentials', async 
 void test('invalid CLI login label does not start the browser', async () => {
   const fake = cookieDouble('success');
   const harness = createHarness({ alexaCookie: fake.cookie, registration: null });
-  assert.equal(await run(['login', '--device-name', 'x'.repeat(65)], harness.deps), EXIT_ERROR);
+  for (const name of ['x'.repeat(65), 'Office Mac\n']) {
+    assert.equal(await run(['login', '--device-name', name], harness.deps), EXIT_ERROR);
+  }
   assert.match(harness.stderr.text(), /INVALID_INPUT/);
   assert.deepEqual(fake.calls, []);
 });
