@@ -7,7 +7,7 @@ const cli = {
   "get_config_status": "`config status`",
   "validate_config": "`config validate`",
   "configure": "`config update --expected-revision REVISION`",
-  "login": "`login`",
+  "login": "`login [--device-name <name>]`",
   "get_auth_status": "`auth status`",
   "cancel_login": "Ctrl-C during CLI login"
 };

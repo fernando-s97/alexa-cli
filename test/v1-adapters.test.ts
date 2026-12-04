@@ -23,6 +23,7 @@ function fixture() {
   let credential: RegistrationRecord | undefined;
   let revision = 0, reads = 0, writes = 0, configReads = 0, configWrites = 0, begins = 0, closes = 0;
   let callback!: (value: unknown) => void;
+  let suppliedDeviceName: string | undefined;
   const repo: ConfigurationRepository = {
     location: '/fixture/config.json',
     async read() { configReads++; return snapshot; },
@@ -45,13 +46,15 @@ function fixture() {
     async read() { reads++; return credential ? { state: 'present', registration: credential } : { state: 'missing' }; },
     async write(value) { writes++; credential = value; return { state: 'acknowledged' }; },
   };
-  const browser: BrowserLogin = { async begin() {
+  const browser: BrowserLogin = { async begin(_configuration, _signal, deviceName) {
     begins++;
+    suppliedDeviceName = deviceName;
     const pending = new Promise<unknown>(resolve => { callback = resolve; });
     return { url: 'http://127.0.0.1:8080/', registration: pending, async close() { closes++; } };
   } };
   return { repo, options: { repository: repo, store: () => store, browser, policy: fixturePolicy },
     counts: () => ({ reads, writes, configReads, configWrites, begins, closes }),
+    deviceName: () => suppliedDeviceName,
     complete: () => callback(registration()),
     seed: async () => { await repo.create(configuration); credential = registration(); },
     rotate: () => { credential = registration({ refreshToken: 'SYNTHETIC-ROTATED' }); },
@@ -122,7 +125,11 @@ void test('V1 MCP setup and explicit browser login unlock existing catalog witho
     assert.equal(noCredential.isError, true);
     assert.equal(noCredential.structuredContent, undefined);
     assert.equal((jsonOf(noCredential).error as { code: string }).code, 'CREDENTIAL_MISSING');
-    const pending = await client.callTool({ name: 'login', arguments: {} });
+    const invalid = await client.callTool({ name: 'login', arguments: { deviceName: ' ' } });
+    assert.equal(invalid.isError, true);
+    assert.equal(f.counts().begins, 0);
+    const pending = await client.callTool({ name: 'login', arguments: { deviceName: ' Sala de reunião ' } });
+    assert.equal(f.deviceName(), 'Sala de reunião');
     assert.equal(pending.isError, undefined);
     const attempt = jsonOf(pending);
     assert.equal(attempt.state, 'pending');

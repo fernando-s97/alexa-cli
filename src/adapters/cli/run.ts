@@ -38,7 +38,8 @@ function parse(argv: readonly string[]): Parsed {
   config.command('update').requiredOption('--expected-revision <revision>').description('Replace using JSON from stdin')
     .action((opts: { expectedRevision: string }) => select('configure', { expectedRevision: opts.expectedRevision }, true));
   program.command('login').description('Start explicit browser login, persist and verify credentials')
-    .action(() => select('login'));
+    .option('--device-name <name>', 'Label for the new Amazon registration (default: local machine name)')
+    .action((opts: { deviceName?: string }) => select('login', opts.deviceName === undefined ? {} : { deviceName: opts.deviceName }));
   const auth = program.command('auth').description('Inspect authentication state');
   auth.command('status').action(() => select('get_auth_status'));
   for (const operation of COMMANDS) {

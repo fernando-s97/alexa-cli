@@ -63,6 +63,8 @@ To replace the configuration, launch a separate trusted configuration-only invoc
 
 Run `ALEXA_PERMISSIONS=auth:login alexa-cli login` explicitly (POSIX; on PowerShell set the environment variable for the invocation and remove it afterward). Open the temporary loopback URL printed to stderr in a private browser; Amazon may require human interaction. For a remote consumer, arrange private access to the loopback endpoint outside this application. Never expose it publicly. Login prints only safe state after successful verification and persistence. Cancel with Ctrl-C before a write is dispatched; an uncertain dispatched write is reconciled, not blindly repeated.
 
+For a new registration, pass `alexa-cli login --device-name "Office Mac"` (with the same login grant), or pass `{"deviceName":"Office Mac"}` to the MCP `login` tool. Names must be nonempty, at most 64 characters and free of control characters. If omitted, the tool sends the machine's short hostname to Amazon, or `alexa-cli` if it cannot use that hostname. Pass an explicit generic label if you do not want to share the hostname. For a remote host, the default is the machine running the process, not the browser. Amazon may format or disambiguate the displayed name; this does not rename existing registrations.
+
 Run `alexa-cli auth status` to inspect state and `ALEXA_PERMISSIONS=devices:read alexa-cli getDevices` for a read-only operation. Missing or expired credentials require explicit login. The runtime consults the external store at operation boundaries; MCP does not require a restart after login or rotation.
 
 ## MCP stdio
