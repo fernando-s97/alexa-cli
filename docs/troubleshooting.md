@@ -14,59 +14,17 @@ Start with node --version and alexa-cli --version. Use the exact .nvmrc referenc
 
 ## First login with an empty credential store
 
-If login stops at `baseline_read` with `CREDENTIAL_STORE_UNAVAILABLE`, Alexa CLI did not start the browser login. On a new profile, check whether the configured reader treats the store's empty state as an error. Alexa CLI cannot distinguish "record not found" from a broken backend using the reader's exit code alone.
+Alexa CLI delegates credential storage to the read and write commands configured in `config.json`. It does not choose a credential provider or manage how or where the provider stores the registration.
 
-- For a record that the backend confirms does not exist, return exit 0 and no stdout.
-- For an existing record, return exit 0 and the registration JSON on stdout only after a successful read or decrypt. Keep that stdout connected only to Alexa CLI; do not print it in a terminal or capture it in logs.
-- For permission, decryption, connection, or unexpected read errors, return nonzero. Do not use `|| true`, discard the exit status, or treat an existing empty file as an uninitialized store.
+If login stops at `baseline_read` with `CREDENTIAL_STORE_UNAVAILABLE`, Alexa CLI did not start the browser login. On a new profile, check how the configured reader reports a missing registration. Alexa CLI cannot distinguish a missing registration from a provider failure if both are reported with a nonzero exit code.
 
-For example, a Linux reader for a `systemd-creds` file can check the precise file entry before invoking the decryptor. Select a private, operator-owned, searchable credential directory with trusted ancestors; its absence is a setup error, not an empty store. Run the reader with an absolute Node.js executable as the configured command and pass the absolute script and encrypted file paths as separate arguments:
+- If the provider confirms the registration does not exist, the reader exits 0 with empty stdout.
+- If a registration exists and was read successfully, the reader exits 0 with the registration JSON on stdout. Do not print or log the registration elsewhere.
+- If the provider cannot read the registration or determine whether it exists, the reader exits nonzero. Do not convert these errors into an empty result.
 
-```js
-// read-credential.mjs; Linux example. Use the decrypt command/name for your store.
-import { spawnSync } from 'node:child_process';
-import { accessSync, constants, lstatSync } from 'node:fs';
-import { dirname, isAbsolute } from 'node:path';
+Run `alexa-cli auth status` before the first login. For a valid configuration with no registration, expect `configuration: ready` and `credentials: missing`. The status does not expose the registration.
 
-const file = process.argv[2];
-
-function read() {
-  if (!file || !isAbsolute(file)) return 1;
-  const parent = dirname(file);
-  const dir = lstatSync(parent);
-  if (!dir.isDirectory() || dir.uid !== process.getuid() || (dir.mode & 0o077)) return 1;
-  accessSync(parent, constants.X_OK);
-
-  let entry;
-  try {
-    entry = lstatSync(file);
-  } catch (error) {
-    if (error?.code === 'ENOENT') return 0;
-    throw error;
-  }
-
-  if (!entry.isFile() || entry.uid !== process.getuid() || (entry.mode & 0o077)) return 1;
-  const child = spawnSync('/usr/bin/systemd-creds', ['decrypt', file, '-'], {
-    shell: false,
-    stdio: ['ignore', 'pipe', 'ignore'],
-    timeout: 12000,
-    maxBuffer: 1024 * 1024,
-  });
-  if (child.error || child.status !== 0 || !child.stdout?.length) return 1;
-  const output = new TextDecoder('utf-8', { fatal: true }).decode(child.stdout);
-  if (!output.trim()) return 1;
-  process.stdout.write(child.stdout);
-  return 0;
-}
-
-try {
-  process.exitCode = read();
-} catch {
-  process.exitCode = 1;
-}
-```
-
-Check a fresh profile with `alexa-cli auth status`: the expected result is configuration `ready` and credentials `missing`, without printing the credential. Then start an explicit login. Publish encrypted writes atomically in the private directory rather than truncating the current record in place; login must be able to read back and verify the saved registration.
+During login, Alexa CLI sends the registration JSON to the configured writer on stdin. The writer should exit 0 only after storing it. Alexa CLI then reads back and verifies the registration before reporting a successful login.
 
 ## Local diagnostic capture
 
