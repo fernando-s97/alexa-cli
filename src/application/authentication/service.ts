@@ -16,7 +16,7 @@ export interface BrowserAttempt {
 
 export interface BrowserLogin {
   /** Resolves when a private loopback URL is ready; cancellation releases owned resources. */
-  begin(configuration: Configuration, signal: AbortSignal): Promise<BrowserAttempt>;
+  begin(configuration: Configuration, signal: AbortSignal, deviceName?: string): Promise<BrowserAttempt>;
 }
 
 export type StoreFactory = (configuration: Configuration) => CredentialStore;
@@ -148,7 +148,7 @@ export class AuthenticationService {
     return attempt && (!id || id === attempt.id) ? status(attempt) : undefined;
   }
 
-  async start(): Promise<LoginStatus> {
+  async start(deviceName?: string): Promise<LoginStatus> {
     if (this.cleanupFailed) throw failure('UPSTREAM_ERROR', 'Previous browser proxy cleanup failed; restart the process');
     if (this.active?.running) throw failure('LOGIN_IN_PROGRESS', 'Login is already in progress');
     let finishDone!: () => void;
@@ -167,7 +167,7 @@ export class AuthenticationService {
       const baseline = await persisted(this.authority.store(current.configuration), attempt.controller.signal);
       cancellation(attempt);
       this.moveStage(attempt, 'browser');
-      attempt.browser = await this.browser.begin(current.configuration, attempt.controller.signal);
+      attempt.browser = await this.browser.begin(current.configuration, attempt.controller.signal, deviceName);
       // Attach a handler even if readiness validation/cancellation fails.
       void attempt.browser.registration.catch(() => undefined);
       cancellation(attempt);

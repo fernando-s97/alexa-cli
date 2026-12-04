@@ -12,7 +12,7 @@ Administrative capabilities are available without an Alexa session. Functional o
 | `get_config_status` | `config:read` | `config status` |
 | `validate_config` | `config:read` | `config validate` |
 | `configure` | `config:write` | `config update --expected-revision REVISION` |
-| `login` | `auth:login` | `login` |
+| `login` | `auth:login` | `login [--device-name <name>]` |
 | `get_auth_status` | `auth:status` | `auth status` |
 | `cancel_login` | `auth:cancel` | Ctrl-C during CLI login |
 
