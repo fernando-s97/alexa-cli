@@ -1,3 +1,5 @@
+import { hostname } from 'node:os';
+import { deviceNameInput } from '../../application/authentication/device-name';
 import type { BrowserAttempt, BrowserLogin } from '../../application/authentication/service';
 import type { Configuration } from '../../application/configuration/contract';
 import { OperationError } from '../../shared/errors';
@@ -30,9 +32,18 @@ function stopProxy(cookie: AlexaCookieApi): Promise<void> {
 /** Adapts the pinned upstream double callback to a cancellable browser attempt. */
 export class AlexaBrowserLogin implements BrowserLogin {
   private active = false;
-  constructor(private readonly cookie: AlexaCookieApi) {}
+  constructor(private readonly cookie: AlexaCookieApi, private readonly machineName = hostname) {}
 
-  async begin(configuration: Configuration, signal: AbortSignal): Promise<BrowserAttempt> {
+  private defaultDeviceName(): string {
+    try {
+      // Send a short machine name, not a DNS suffix.
+      const candidate = deviceNameInput.safeParse(this.machineName().split('.')[0]);
+      if (candidate.success) return candidate.data;
+    } catch { /* Hostname lookup can fail; keep login available. */ }
+    return 'alexa-cli';
+  }
+
+  async begin(configuration: Configuration, signal: AbortSignal, deviceName?: string): Promise<BrowserAttempt> {
     signal.throwIfAborted();
     if (this.active) throw new OperationError('Login is already in progress', 'LOGIN_IN_PROGRESS');
     this.active = true;
@@ -67,7 +78,7 @@ export class AlexaBrowserLogin implements BrowserLogin {
         amazonPage: amazon.region, acceptLanguage: amazon.language,
         amazonPageProxyLanguage: amazon.language.replace(/-/g, '_'),
         proxyOnly: true, setupProxy: true, proxyOwnIp: PROXY_BIND, proxyListenBind: PROXY_BIND,
-        proxyPort: authentication.proxyPort ?? 0, proxyLogLevel: 'silent', deviceAppName: 'alexa-cli',
+        proxyPort: authentication.proxyPort ?? 0, proxyLogLevel: 'silent', deviceAppName: deviceName ?? this.defaultDeviceName(),
       }, (error, value) => {
         if (settled || closed || signal.aborted) return;
         if (error && /Please open http:\/\//.test(error.message)) {

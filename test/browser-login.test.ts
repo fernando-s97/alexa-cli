@@ -8,7 +8,7 @@ const config: Configuration = { schemaVersion: 1, amazon: { region: 'amazon.com.
   authentication: { timeoutSeconds: 30 }, credentialStore: {
     read: { command: '/fixture', args: [], inheritEnv: [] }, write: { command: '/fixture', args: [], inheritEnv: [] },
   } };
-function fixture() {
+function fixture(machineName = () => 'office-mac.private.example') {
   let options: Record<string, unknown> = {};
   let callback!: (err: Error | null, value?: unknown) => void;
   let stops = 0;
@@ -21,7 +21,7 @@ function fixture() {
     },
     stopProxyServer(cb) { stops++; cb?.(); },
   };
-  return { adapter: new AlexaBrowserLogin(cookie), options: () => options, stops: () => stops,
+  return { adapter: new AlexaBrowserLogin(cookie, machineName), options: () => options, stops: () => stops,
     callback: (err: Error | null, value?: unknown) => callback(err, value) };
 }
 
@@ -31,6 +31,7 @@ void test('upstream double callback yields only loopback URL and one internal re
   assert.equal(f.options().proxyOwnIp, '127.0.0.1');
   assert.equal(f.options().proxyListenBind, '127.0.0.1');
   assert.equal(f.options().proxyPort, 0);
+  assert.equal(f.options().deviceAppName, 'office-mac');
   f.callback(new Error('Please open http://127.0.0.1:8080/ in your browser'));
   const attempt = await starting;
   assert.equal(attempt.url, 'http://127.0.0.1:8080/');
@@ -68,4 +69,14 @@ void test('non-loopback browser URL is rejected without leaking raw diagnostics'
   f.callback(new Error('Please open http://example.org:8080/SYNTHETIC-ONLY'));
   await assert.rejects(start, error => error instanceof Error && !error.message.includes('SYNTHETIC'));
   assert.equal(f.stops(), 1);
+});
+
+void test('invalid or unavailable machine names use a stable fallback', async () => {
+  for (const machineName of [() => '', () => 'a'.repeat(65), () => { throw new Error('hostname unavailable'); }]) {
+    const f = fixture(machineName);
+    const starting = f.adapter.begin(config, new AbortController().signal);
+    assert.equal(f.options().deviceAppName, 'alexa-cli');
+    f.callback(new Error('Please open http://127.0.0.1:8080/ in your browser'));
+    await (await starting).close();
+  }
 });

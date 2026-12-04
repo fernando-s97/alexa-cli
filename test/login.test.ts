@@ -29,7 +29,8 @@ function cookieDouble(mode: 'success' | 'failure' | 'hang') {
 void test('CLI login uses loopback, persists verified credentials and returns only safe state', async () => {
   const fake = cookieDouble('success');
   const harness = createHarness({ alexaCookie: fake.cookie, registration: null });
-  assert.equal(await run(['login'], harness.deps), EXIT_OK);
+  assert.equal(await run(['login', '--device-name', 'Office Mac'], harness.deps), EXIT_OK);
+  assert.equal(fake.seen?.deviceAppName, 'Office Mac');
   assert.equal(fake.seen?.proxyListenBind, '127.0.0.1');
   assert.equal(fake.seen?.proxyOwnIp, '127.0.0.1');
   assert.equal(fake.seen?.proxyLogLevel, 'silent');
@@ -60,4 +61,14 @@ void test('CLI login timeout closes proxy without exporting credentials', async 
   assert.equal(harness.stdout.text(), '');
   assert.match(harness.stderr.text(), /TIMEOUT/);
   assert.deepEqual(fake.calls, ['generate', 'stop']);
+});
+
+void test('invalid CLI login label does not start the browser', async () => {
+  const fake = cookieDouble('success');
+  const harness = createHarness({ alexaCookie: fake.cookie, registration: null });
+  for (const name of ['x'.repeat(65), 'Office Mac\n']) {
+    assert.equal(await run(['login', '--device-name', name], harness.deps), EXIT_ERROR);
+  }
+  assert.match(harness.stderr.text(), /INVALID_INPUT/);
+  assert.deepEqual(fake.calls, []);
 });
