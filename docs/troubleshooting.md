@@ -12,6 +12,20 @@ Start with node --version and alexa-cli --version. Use the exact .nvmrc referenc
 | TIMEOUT | Determine the stage and deadline. A timed-out mutation may have succeeded; do not repeat it unless its effect is known. |
 | CONFIGURATION_CONFLICT | Read the latest revision and assess whether the operation is safe to retry. Never assume remote rollback. |
 
+## First login with an empty credential store
+
+Alexa CLI delegates credential storage to the read and write commands configured in `config.json`. It does not choose a credential provider or manage how or where the provider stores the registration.
+
+If login stops at `baseline_read` with `CREDENTIAL_STORE_UNAVAILABLE`, Alexa CLI did not start the browser login. On a new profile, check how the configured reader reports a missing registration. Alexa CLI cannot distinguish a missing registration from a provider failure if both are reported with a nonzero exit code.
+
+- If the provider confirms the registration does not exist, the reader exits 0 with empty stdout.
+- If a registration exists and was read successfully, the reader exits 0 with the registration JSON on stdout. Do not print or log the registration elsewhere.
+- If the provider cannot read the registration or determine whether it exists, the reader exits nonzero. Do not convert these errors into an empty result.
+
+Run `alexa-cli auth status` before the first login. For a valid configuration with no registration, expect `configuration: ready` and `credentials: missing`. The status does not expose the registration.
+
+During login, Alexa CLI sends the registration JSON to the configured writer on stdin. The writer should exit 0 only after storing it. Alexa CLI then reads back and verifies the registration before reporting a successful login.
+
 ## Local diagnostic capture
 
 Enable ALEXA_DIAGNOSTICS=debug and ALEXA_DIAGNOSTICS_FORMAT=json for a short reproduction in a trusted environment. In POSIX, a private temporary directory with umask 077 may be used for stderr capture; in Windows, use a private user directory with appropriate ACLs. Never redirect raw result stdout, registration or provider output into support evidence. CLI stderr may also include the temporary login URL and user-facing error records; do not share the URL. MCP stdout is protocol-only.
