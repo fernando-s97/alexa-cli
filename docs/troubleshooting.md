@@ -1,6 +1,3 @@
-/tmp/alexa-onboarding.EYyWhW/docs.patch:70: new blank line at EOF.
-+
-warning: 1 line adds whitespace errors.
 # Troubleshooting and safe support evidence
 
 Start with node --version and alexa-cli --version. Use the exact .nvmrc reference if reproducing a problem; the minimum is advisory, not a promise of support for every newer runtime. Check the selected absolute configuration path and run alexa-cli config status; status omits the path. Validate the nonsecret JSON before a separate operator-only config:write launch.
