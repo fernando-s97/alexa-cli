@@ -66,11 +66,6 @@ function loginDetail(attempt: Attempt, reason: LoginReason, cause?: CredentialDi
     ...(attempt.writeDiagnostic ? { writeDiagnostic: attempt.writeDiagnostic } : {}),
     ...(attempt.writeDisposition ? { writeDisposition: attempt.writeDisposition } : {}) };
 }
-// Diagnostic IDs and elapsed time are not registration identity.
-function samePersisted(left: Persisted, right: Persisted): boolean {
-  return left.state === right.state && (left.state !== 'present' ||
-    (right.state === 'present' && isDeepStrictEqual(left.registration, right.registration)));
-}
 function cancellation(attempt: Attempt): void {
   attempt.controller.signal.throwIfAborted();
 }
@@ -164,7 +159,7 @@ export class AuthenticationService {
       attempt.expiresAt = Date.now() + timeout;
       attempt.timer = setTimeout(() => this.abort(attempt, 'expired'), timeout);
       this.moveStage(attempt, 'baseline_read');
-      const baseline = await persisted(this.authority.store(current.configuration), attempt.controller.signal);
+      await this.authority.store(current.configuration).read(attempt.controller.signal);
       cancellation(attempt);
       this.moveStage(attempt, 'browser');
       attempt.browser = await this.browser.begin(current.configuration, attempt.controller.signal, deviceName);
@@ -173,7 +168,7 @@ export class AuthenticationService {
       cancellation(attempt);
       attempt.url = safeLoopbackUrl(attempt.browser.url);
       attempt.state = 'pending';
-      void this.complete(attempt, current, baseline);
+      void this.complete(attempt, current);
       return status(attempt);
     } catch (err) {
       this.fail(attempt, err);
@@ -233,7 +228,7 @@ export class AuthenticationService {
     this.stageEvent(attempt, 'error', attempt.diagnostic.id, attempt.diagnostic.reason);
   }
 
-  private async complete(attempt: Attempt, current: ConfigurationSnapshot, baseline: Persisted): Promise<void> {
+  private async complete(attempt: Attempt, current: ConfigurationSnapshot): Promise<void> {
     let verified = false;
     try {
       if (!attempt.browser) throw failure('INTERNAL_ERROR', 'Browser login is unavailable');
@@ -250,9 +245,9 @@ export class AuthenticationService {
       await this.authority.repository.withCurrent(current.revision, async snapshot => {
         cancellation(attempt);
         const store = this.authority.store(snapshot.configuration);
-        const before = await persisted(store, attempt.controller.signal);
+        // The configured store holds one registration. An explicit verified login replaces it.
+        await store.read(attempt.controller.signal);
         cancellation(attempt);
-        if (!samePersisted(baseline, before)) throw failure('CONFIGURATION_CONFLICT', 'Credentials changed during login');
         attempt.state = 'persisting';
         this.moveStage(attempt, 'write');
         // From this point cancellation cannot imply rollback; reconcile independently.

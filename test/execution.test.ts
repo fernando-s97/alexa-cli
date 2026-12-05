@@ -128,14 +128,17 @@ void test('untrusted Alexa website endpoint is rejected before prepare or operat
   assert.equal(harness.fake.calls.some(call => call.name === 'prepare' || call.name === 'getDevices'), false);
 });
 
-void test('missing and invalid credentials have stable authentication errors without opening a session', async () => {
+void test('missing and invalid credentials have distinct recovery categories without opening a session', async () => {
   for (const [registration, code] of [[null, 'CREDENTIAL_MISSING'], ['invalid', 'CREDENTIAL_INVALID']] as const) {
     const harness = createHarness({ registration });
     const executor = createApplicationRuntime(harness.deps, { ...harness.runtimeOptions, transport: 'cli' });
     try {
       const result = await executor.execute('getDevices', {});
       assert.equal(result.ok, false);
-      if (!result.ok) assert.equal(result.code, code);
+      if (!result.ok) {
+        assert.equal(result.code, code);
+        assert.equal(result.kind, code === 'CREDENTIAL_MISSING' ? 'authentication' : 'operation');
+      }
       assert.deepEqual(harness.fake.calls, []);
     } finally { await executor.shutdown(); }
   }

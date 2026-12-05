@@ -24,10 +24,10 @@ export function boundedJson(value: unknown): string {
 
 const messages: Record<ErrorCode, string> = {
   INVALID_INPUT: 'Invalid operation input', UNKNOWN_OPERATION: 'Unknown operation', FORBIDDEN: 'Operation is not permitted',
-  CREDENTIAL_MISSING: 'Credential registration is missing; login is required', CREDENTIAL_INVALID: 'Credential registration is invalid; login is required',
+  CREDENTIAL_MISSING: 'Credential registration is missing; login is required', CREDENTIAL_INVALID: 'Credential registration is invalid; check the configured credential reader',
   AUTH_EXPIRED: 'Authentication expired or invalid', CONFIGURATION_REQUIRED: 'Application setup is required',
   CONFIGURATION_CONFLICT: 'Configuration or credentials changed; read status before retrying',
-  CONFIGURATION_UNAVAILABLE: 'Configuration storage is unavailable or unsafe', CREDENTIAL_STORE_UNAVAILABLE: 'Credential storage is unavailable',
+  CONFIGURATION_UNAVAILABLE: 'Configuration storage is unavailable or unsafe', CREDENTIAL_STORE_UNAVAILABLE: 'Could not check authentication; credential storage is unavailable',
   WRITE_UNCERTAIN: 'Credential write could not be verified', LOGIN_IN_PROGRESS: 'Login is already in progress', LOGIN_CANCELLED: 'Login was cancelled',
   INVALID_CONFIG: 'Configuration is invalid or upstream destination is unsupported', TIMEOUT: 'Operation timed out; its remote outcome may be unknown',
   OUTPUT_INVALID: 'Result could not be encoded within safe JSON limits', UPSTREAM_ERROR: 'Alexa integration failed', INTERNAL_ERROR: 'Operation failed',
