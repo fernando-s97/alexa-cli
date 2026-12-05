@@ -162,3 +162,8 @@ Implementation sequence after architecture acceptance: config + generic credenti
 ### Public-readiness authorization amendment (#26, 2026-12-02)
 
 The former broad default is superseded for the public candidate. Discovery remains stable; invocation uses explicit operator launch grants, with default config inspection and auth status only. Configuration-only mode requires the sole config:write grant and cannot invoke the credential store, browser or Alexa. Operational grants are fixed at launch, never supplied in tool input. No transport identity inference. Device network details and bulk smart-home deletion have separate grants. This is an intentional pre-V1 contract change, not a compatibility shim.
+
+
+### Typed settings and local credential wiring boundary (#50 preparation)
+
+CLI stdin and MCP tool inputs now share a strict settings schema carrying only Amazon and login options. The full schema is used only for the operator-owned private configuration file. Command paths, argv, and inherited environment names are trusted local wiring, never tool inputs. A settings-only file reports `credential_commands_required` until the operator edits the private file with CLI and MCP stopped. Tool updates preserve the wiring and compare the complete file revision before replacement. Invalid persisted files must be repaired locally. Existing launch grants and verification remain unchanged pending separate review of the broader #50 request.

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ConfigurationService, ConfigurationValidationError, type ConfigurationSnapshot } from '../configuration/contract';
+import { ConfigurationService, ConfigurationValidationError, settingsContract, type ConfigurationSnapshot } from '../configuration/contract';
 import { AuthenticationService, RegistrationAuthority } from '../authentication/service';
 import type { RegistrationRecord } from '../credentials/registration';
 import type { ExecutionResult } from '../executor';
@@ -20,17 +20,16 @@ export type AdminSpec = {
   effects: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
 };
 const output = z.json();
-const configurationInput = z.record(z.string(), z.json());
 const id = z.string().min(1).max(128);
 function spec(name: AdminName, description: string, permission: Permission, shape: Record<string, z.ZodType>, readOnly: boolean, openWorld: boolean): AdminSpec {
   return { name, description, permission, input: z.strictObject(shape), output,
     effects: { readOnlyHint: readOnly, destructiveHint: !readOnly, idempotentHint: readOnly, openWorldHint: openWorld } };
 }
 export const ADMIN_COMMANDS = [
-  spec('setup', 'Create a complete nonsecret configuration; never overwrite an existing one. Trusted operator configuration-only launch required; do not grant this capability to an untrusted agent.', 'config:write', { configuration: configurationInput }, false, false),
+  spec('setup', 'Create nonsecret application settings without overwriting a file. The operator provisions credential commands locally, outside tool inputs.', 'config:write', { configuration: settingsContract }, false, false),
   spec('get_config_status', 'Read configuration validity and revision without executing credential commands.', 'config:read', {}, true, false),
-  spec('validate_config', 'Validate a complete nonsecret configuration without persisting it.', 'config:read', { configuration: configurationInput }, true, false),
-  spec('configure', 'Conditionally replace nonsecret configuration using the current revision. Trusted operator configuration-only launch required; configured commands can execute code later.', 'config:write', { expectedRevision: id, configuration: configurationInput }, false, false),
+  spec('validate_config', 'Validate editable application settings without persisting them.', 'config:read', { configuration: settingsContract }, true, false),
+  spec('configure', 'Replace editable application settings using the current revision. Preserves locally provisioned credential commands.', 'config:write', { expectedRevision: id, configuration: settingsContract }, false, false),
   spec('login', 'Start explicit browser authentication only at the operator’s request; return temporary loopback URL and attempt ID. Open privately, poll get_auth_status, and do not repeat a possibly dispatched write.', 'auth:login', { deviceName: deviceNameInput.optional().describe('Label for a new Amazon registration; defaults to the local machine name') }, false, true),
   spec('get_auth_status', 'Read credential/session readiness or the state of a local login attempt. Without an attempt ID, executes the trusted configured reader; does not write or log in.', 'auth:status', { attemptId: id.optional() }, true, true),
   spec('cancel_login', 'Cancel a local login attempt before dispatch; reconcile any already-dispatched write.', 'auth:cancel', { attemptId: id }, false, false),
@@ -55,6 +54,7 @@ const safeMessages: Partial<Record<ErrorCode, string>> = {
   CONFIGURATION_REQUIRED: 'Application setup is required',
   CONFIGURATION_CONFLICT: 'Configuration or credentials changed; read status before retrying',
   CONFIGURATION_UNAVAILABLE: 'Configuration storage is unavailable or unsafe',
+  CREDENTIAL_COMMANDS_REQUIRED: 'Provision credential commands in the private configuration file',
   CREDENTIAL_MISSING: 'Credential registration is missing; login is required',
   WRITE_UNCERTAIN: 'Credential write could not be verified',
   AUTH_EXPIRED: 'Authentication expired or invalid',
@@ -91,11 +91,11 @@ export function createAdministrativeExecutor({ config, authority, authentication
           case 'validate_config': config.validate(value.configuration); return success({ state: 'valid' });
           case 'setup': {
             const created = await config.setup(value.configuration);
-            return success({ state: 'ready', revision: created.revision });
+            return success({ state: 'credential_commands_required', revision: created.revision });
           }
           case 'configure': {
             const updated = await config.update(String(value.expectedRevision), value.configuration);
-            return success({ state: 'ready', revision: updated.revision });
+            return success({ state: updated.configuration.credentialStore ? 'ready' : 'credential_commands_required', revision: updated.revision });
           }
           case 'login': {
             const started = await authentication.start(typeof value.deviceName === 'string' ? value.deviceName : undefined);
@@ -118,8 +118,9 @@ export function createAdministrativeExecutor({ config, authority, authentication
               configuration = 'invalid';
             }
             if (snapshot) {
-              configuration = 'ready';
+              configuration = snapshot.configuration.credentialStore ? 'ready' : 'credential_commands_required';
               try {
+                if (!snapshot.configuration.credentialStore) return success({ configuration, credentials, session });
                 const stored = await authority.store(snapshot.configuration).read();
                 credentials = stored.state;
                 if (stored.state === 'present') session = sessionStatus({ snapshot, registration: stored.registration });
