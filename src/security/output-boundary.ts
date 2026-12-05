@@ -1,3 +1,4 @@
+import type { Diagnostic, LoginDiagnostic } from '../shared/diagnostics';
 import { OperationError, type ErrorCode } from '../shared/errors';
 
 export const MAX_RESULT_BYTES = 4 * 1024 * 1024;
@@ -33,8 +34,11 @@ const messages: Record<ErrorCode, string> = {
   INVALID_CONFIG: 'Configuration is invalid or upstream destination is unsupported', TIMEOUT: 'Operation timed out; its remote outcome may be unknown',
   OUTPUT_INVALID: 'Result could not be encoded within safe JSON limits', UPSTREAM_ERROR: 'Alexa integration failed', INTERNAL_ERROR: 'Operation failed',
 };
+/**
+ * operation names the next step: a capability, or `restart` for the process that ran the failed login.
+ * retrySafe is true only when the failed operation is known to have had no business effect.
+ */
 export type Recovery = Readonly<{ operation: string; retrySafe: boolean }>;
-// retrySafe is true only when the failed operation is known to have had no business effect.
 const recoveries: Partial<Record<ErrorCode, Recovery>> = {
   CONFIGURATION_REQUIRED: { operation: 'setup', retrySafe: true },
   INVALID_CONFIG: { operation: 'get_config_status', retrySafe: true },
@@ -47,9 +51,22 @@ const recoveries: Partial<Record<ErrorCode, Recovery>> = {
   LOGIN_IN_PROGRESS: { operation: 'get_auth_status', retrySafe: false },
   LOGIN_RESULT_INVALID: { operation: 'login', retrySafe: true },
 };
-/** One recovery per code, shared by CLI and MCP error results and failed login attempt status. */
-export function safeRecovery(code: ErrorCode): Recovery | undefined {
-  return recoveries[code];
+const reconcile: Recovery = { operation: 'get_auth_status', retrySafe: false };
+
+/**
+ * Shared by CLI and MCP error results and failed login attempt status. The code gives the default; the login
+ * diagnostics refine it. A login that reached the credential write may have replaced the stored registration,
+ * whatever failed afterwards. A failed proxy cleanup makes the process refuse another login until it restarts.
+ */
+export function safeRecovery(code: ErrorCode, diagnostic?: Diagnostic, cleanupDiagnostic?: LoginDiagnostic): Recovery | undefined {
+  const login = diagnostic?.component === 'authentication' ? diagnostic : undefined;
+  if (login?.writeDisposition || cleanupDiagnostic?.writeDisposition) return reconcile;
+  const recovery = recoveries[code];
+  const restartFirst = cleanupDiagnostic !== undefined || login?.reason === 'cleanup_failed';
+  // Status and configuration steps still work in this process; only a login needs the restart first.
+  if (!restartFirst || (recovery && recovery.operation !== 'login')) return recovery;
+  // No write was reached, so the failed login had no effect the application controls.
+  return { operation: 'restart', retrySafe: recovery?.retrySafe ?? true };
 }
 const exact = new Set([
   'Session verification timed out', 'Alexa operation timed out; its remote outcome may be unknown',

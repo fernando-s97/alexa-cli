@@ -10,6 +10,7 @@ import type { BrowserLogin } from '../src/application/authentication/service';
 import type { Configuration, ConfigurationRepository, ConfigurationSnapshot } from '../src/application/configuration/contract';
 import type { RegistrationRecord } from '../src/application/credentials/registration';
 import type { CredentialStore } from '../src/application/credentials/store';
+import type { AlexaCookieApi } from '../src/infrastructure/alexa/types';
 import type { CredentialDiagnostic, LoginDiagnostic } from '../src/shared/diagnostics';
 import { OperationError } from '../src/shared/errors';
 import { createHarness, installNetworkGuard, REFRESH_SENTINEL, registration, fixturePolicy } from './helpers';
@@ -135,8 +136,8 @@ void test('MCP does not offer login recovery for unreadable or malformed stored 
   }
 });
 
-type SafeError = { code: string; message: string; recovery?: unknown; diagnostic?: LoginDiagnostic };
-type AttemptStatus = { id: string; state: string; error?: string; recovery?: unknown; diagnostic?: LoginDiagnostic };
+type SafeError = { code: string; message: string; recovery?: unknown; diagnostic?: LoginDiagnostic; cleanupDiagnostic?: LoginDiagnostic };
+type AttemptStatus = { id: string; state: string; error?: string; recovery?: unknown; diagnostic?: LoginDiagnostic; cleanupDiagnostic?: LoginDiagnostic };
 const unusableStoredRecord: CredentialDiagnostic = { schemaVersion: 1, id: 'fixture-read-id', component: 'credential_store',
   operation: 'read', reason: 'invalid_schema', elapsedMs: 1, timeoutMs: 15000, maxBytes: 1048576, dispatch: 'possibly_dispatched' };
 const unusableLoginResult = { csrf: 'SYNTHETIC-PRIVATE-LOGIN-RESULT' };
@@ -231,6 +232,194 @@ void test('MCP login names the failing component for an unusable stored record o
     assert.equal(result.counts().writes, 0);
     assert.deepEqual(harness.fake.calls, []);
     assert.doesNotMatch(textOf(attempt) + textOf(status), /SYNTHETIC/);
+  } finally { await connection.close(); }
+});
+
+/** Configured empty store whose writer acknowledges or reports uncertainty; one session verification gets a non-Amazon endpoint. */
+async function verificationFailure(harness: ReturnType<typeof createHarness>, failing: 'candidate' | 'post_write',
+                                   disposition: 'acknowledged' | 'uncertain' = 'acknowledged') {
+  const f = await loginFixture('missing');
+  const store = f.options.store();
+  let verifications = 0;
+  harness.fake.handlers.set('getEndpoints', (_args, callback) => {
+    verifications++;
+    const rejected = verifications === (failing === 'candidate' ? 1 : 2);
+    callback?.(null, rejected ? { websiteApiUrl: 'https://alexa.example.invalid' } : {});
+  });
+  return { ...f, options: { ...f.options, store: (): CredentialStore => ({
+    read: signal => store.read(signal),
+    async write(value) { await store.write(value); return { state: disposition }; },
+  }) } };
+}
+async function attemptUntil(client: Client, id: string, reached: (status: AttemptStatus) => boolean) {
+  const end = Date.now() + 3000;
+  for (;;) {
+    const result = await client.callTool({ name: 'get_auth_status', arguments: { attemptId: id } });
+    const status = jsonOf(result) as AttemptStatus;
+    if (reached(status)) return { status, text: textOf(result) };
+    if (Date.now() >= end) assert.fail('login attempt did not reach the expected state');
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+}
+
+void test('CLI and MCP ask for a status check, not a repeated login, when verification fails after the write', async () => {
+  for (const disposition of ['acknowledged', 'uncertain'] as const) {
+    const cli = createHarness({ env: {} });
+    const f = await verificationFailure(cli, 'post_write', disposition);
+    const login = run(['login'], cli.deps, f.options);
+    await until(() => f.counts().begins === 1);
+    f.complete();
+    assert.equal(await login, 1);
+    const error = cliError(cli.stderr.text());
+    assert.equal(error.code, 'INVALID_CONFIG');
+    assert.equal(error.diagnostic?.stage, 'post_write_verification');
+    assert.equal(error.diagnostic?.writeDisposition, disposition);
+    assert.deepEqual(error.recovery, { operation: 'get_auth_status', retrySafe: false });
+    assert.equal(f.counts().writes, 1);
+
+    const harness = createHarness({ env: {} });
+    const g = await verificationFailure(harness, 'post_write', disposition);
+    const connection = await connect(harness, g.options);
+    try {
+      const pending = jsonOf(await connection.client.callTool({ name: 'login', arguments: {} })) as AttemptStatus;
+      g.complete();
+      const { status } = await attemptUntil(connection.client, pending.id, value => value.state === 'failed');
+      assert.equal(status.error, 'INVALID_CONFIG');
+      assert.equal(status.diagnostic?.stage, 'post_write_verification');
+      assert.equal(status.diagnostic?.writeDisposition, disposition);
+      assert.deepEqual(status.recovery, { operation: 'get_auth_status', retrySafe: false });
+      assert.equal(g.counts().writes, 1);
+    } finally { await connection.close(); }
+  }
+  // Before the write, the same code keeps its configuration recovery.
+  const before = createHarness({ env: {} });
+  const h = await verificationFailure(before, 'candidate');
+  const login = run(['login'], before.deps, h.options);
+  await until(() => h.counts().begins === 1);
+  h.complete();
+  assert.equal(await login, 1);
+  const error = cliError(before.stderr.text());
+  assert.equal(error.code, 'INVALID_CONFIG');
+  assert.equal(error.diagnostic?.stage, 'candidate_verification');
+  assert.deepEqual(error.recovery, { operation: 'get_config_status', retrySafe: true });
+  assert.equal(h.counts().writes, 0);
+});
+
+/** Fake upstream cookie module behind the real browser adapter; stopping its proxy can fail. */
+function upstreamLogin(stopFails = false) {
+  let callback: ((error: Error | null, value?: unknown) => void) | undefined;
+  let starts = 0, stops = 0;
+  const cookie: AlexaCookieApi = {
+    generateAlexaCookie(_email, _password, _options, done) { starts++; callback = done; },
+    stopProxyServer(done) { stops++; done?.(stopFails ? new Error('SYNTHETIC-PRIVATE-STOP') : null); },
+  };
+  return { cookie, counts: () => ({ starts, stops }), started: () => starts > 0,
+    // The pinned upstream announces its proxy through the error argument, then reports the login result.
+    announce: () => callback?.(new Error('Please open http://127.0.0.1:8080/ with your browser and login to Amazon.')),
+    finish: (error: Error | null, value?: unknown) => callback?.(error, value) };
+}
+/** Runtime options without a browser fixture, so the runtime uses the real adapter over the fake upstream. */
+function realBrowser(f: Awaited<ReturnType<typeof loginFixture>>) {
+  return { repository: f.repo, store: f.options.store, policy: fixturePolicy };
+}
+async function startMcpLogin(client: Client, upstream: ReturnType<typeof upstreamLogin>): Promise<AttemptStatus> {
+  const starting = client.callTool({ name: 'login', arguments: {} });
+  await until(upstream.started);
+  upstream.announce();
+  const pending = jsonOf(await starting) as AttemptStatus;
+  assert.equal(pending.state, 'pending');
+  return pending;
+}
+
+const upstreamResults = [
+  { error: undefined, value: null, code: 'LOGIN_RESULT_INVALID', stage: 'candidate_verification', reason: 'candidate_invalid',
+    recovery: { operation: 'login', retrySafe: true } },
+  // Without an authorization code, the pinned upstream reports its login cookie string as success.
+  { error: undefined, value: 'SYNTHETIC-PRIVATE-LOGIN-COOKIE', code: 'LOGIN_RESULT_INVALID', stage: 'candidate_verification',
+    reason: 'candidate_invalid', recovery: { operation: 'login', retrySafe: true } },
+  // An upstream callback error stays a browser failure.
+  { error: 'SYNTHETIC-PRIVATE-UPSTREAM', value: 'SYNTHETIC-PRIVATE-LOGIN-COOKIE', code: 'UPSTREAM_ERROR', stage: 'browser',
+    reason: 'operation_failed', recovery: undefined },
+] as const;
+
+void test('CLI and MCP classify unusable successful upstream results through the real browser adapter', async () => {
+  for (const expected of upstreamResults) {
+    const outcome = () => [expected.error === undefined ? null : new Error(expected.error), expected.value] as const;
+    const f = await loginFixture('missing');
+    const upstream = upstreamLogin();
+    const cli = createHarness({ env: {}, alexaCookie: upstream.cookie });
+    const login = run(['login'], cli.deps, realBrowser(f));
+    await until(upstream.started);
+    upstream.announce();
+    upstream.finish(...outcome());
+    assert.equal(await login, 1);
+    const error = cliError(cli.stderr.text());
+    assert.equal(error.code, expected.code);
+    assert.equal(error.diagnostic?.stage, expected.stage);
+    assert.equal(error.diagnostic?.reason, expected.reason);
+    assert.deepEqual(error.recovery, expected.recovery);
+    assert.deepEqual(upstream.counts(), { starts: 1, stops: 1 });
+    assert.equal(f.counts().writes, 0);
+    assert.doesNotMatch(cli.stdout.text() + cli.stderr.text(), /SYNTHETIC/);
+
+    const g = await loginFixture('missing');
+    const mcpUpstream = upstreamLogin();
+    const harness = createHarness({ env: {}, alexaCookie: mcpUpstream.cookie });
+    const connection = await connect(harness, realBrowser(g));
+    try {
+      const pending = await startMcpLogin(connection.client, mcpUpstream);
+      mcpUpstream.finish(...outcome());
+      const { status, text } = await attemptUntil(connection.client, pending.id, value => value.state === 'failed');
+      assert.equal(status.error, expected.code);
+      assert.equal(status.diagnostic?.stage, expected.stage);
+      assert.equal(status.diagnostic?.reason, expected.reason);
+      assert.deepEqual(status.recovery, expected.recovery);
+      assert.equal(g.counts().writes, 0);
+      assert.doesNotMatch(text, /SYNTHETIC/);
+    } finally { await connection.close(); }
+  }
+});
+
+void test('CLI and MCP ask for a restart after a failed proxy cleanup, and MCP refuses login until then', async () => {
+  const f = await loginFixture('missing');
+  const upstream = upstreamLogin(true);
+  const cli = createHarness({ env: {}, alexaCookie: upstream.cookie });
+  const login = run(['login'], cli.deps, realBrowser(f));
+  await until(upstream.started);
+  upstream.announce();
+  upstream.finish(null, unusableLoginResult);
+  assert.equal(await login, 1);
+  const error = cliError(cli.stderr.text());
+  assert.equal(error.code, 'LOGIN_RESULT_INVALID');
+  assert.equal(error.diagnostic?.reason, 'candidate_invalid');
+  assert.equal(error.cleanupDiagnostic?.reason, 'cleanup_failed');
+  assert.deepEqual(error.recovery, { operation: 'restart', retrySafe: true });
+  assert.equal(f.counts().writes, 0);
+
+  const g = await loginFixture('missing');
+  const mcpUpstream = upstreamLogin(true);
+  const harness = createHarness({ env: {}, alexaCookie: mcpUpstream.cookie });
+  const connection = await connect(harness, realBrowser(g));
+  try {
+    const pending = await startMcpLogin(connection.client, mcpUpstream);
+    mcpUpstream.finish(null, unusableLoginResult);
+    const { status, text } = await attemptUntil(connection.client, pending.id, value => value.cleanupDiagnostic !== undefined);
+    assert.equal(status.state, 'failed');
+    assert.equal(status.error, 'LOGIN_RESULT_INVALID');
+    assert.equal(status.diagnostic?.reason, 'candidate_invalid');
+    assert.equal(status.cleanupDiagnostic?.reason, 'cleanup_failed');
+    assert.deepEqual(status.recovery, { operation: 'restart', retrySafe: true });
+    // Calling login again without the restart gets the same advice, not a bare integration failure.
+    const retry = await connection.client.callTool({ name: 'login', arguments: {} });
+    assert.equal(retry.isError, true);
+    const refused = jsonOf(retry).error as SafeError;
+    assert.equal(refused.code, 'UPSTREAM_ERROR');
+    assert.deepEqual(refused.recovery, { operation: 'restart', retrySafe: true });
+    assert.equal(refused.diagnostic?.attemptId, pending.id);
+    assert.equal(refused.diagnostic?.reason, 'cleanup_failed');
+    assert.deepEqual(mcpUpstream.counts(), { starts: 1, stops: 1 });
+    assert.equal(g.counts().writes, 0);
+    assert.doesNotMatch(text + textOf(retry) + cli.stderr.text(), /SYNTHETIC/);
   } finally { await connection.close(); }
 });
 

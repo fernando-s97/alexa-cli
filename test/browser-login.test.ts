@@ -80,3 +80,34 @@ void test('invalid or unavailable machine names use a stable fallback', async ()
     await (await starting).close();
   }
 });
+
+void test('a successful upstream callback reaches the service even without a usable registration', async () => {
+  // Without an authorization code, the pinned upstream returns its login cookie string, or nothing, as success.
+  for (const value of [null, undefined, 'SYNTHETIC-LOGIN-COOKIE']) {
+    const f = fixture();
+    const starting = f.adapter.begin(config, new AbortController().signal);
+    f.callback(new Error('Please open http://127.0.0.1:8080/ in your browser'));
+    const attempt = await starting;
+    f.callback(null, value);
+    assert.equal(await attempt.registration, value);
+    await attempt.close();
+    assert.equal(f.stops(), 1);
+  }
+});
+
+void test('upstream callback errors and results before readiness remain browser failures', async () => {
+  const failed = fixture();
+  const starting = failed.adapter.begin(config, new AbortController().signal);
+  failed.callback(new Error('Please open http://127.0.0.1:8080/ in your browser'));
+  const attempt = await starting;
+  failed.callback(new Error('SYNTHETIC-UPSTREAM-FAILURE'), 'SYNTHETIC-LOGIN-COOKIE');
+  await assert.rejects(attempt.registration, (error: unknown) => error instanceof Error &&
+    (error as { code?: unknown }).code === 'UPSTREAM_ERROR' && !error.message.includes('SYNTHETIC'));
+  await attempt.close();
+
+  const early = fixture();
+  const start = early.adapter.begin(config, new AbortController().signal);
+  early.callback(null, { cookie: 'SYNTHETIC-EARLY' });
+  await assert.rejects(start, { code: 'UPSTREAM_ERROR' });
+  assert.equal(early.stops(), 1);
+});

@@ -113,7 +113,7 @@ export class RegistrationAuthority {
 }
 
 function status(attempt: Attempt): LoginStatus {
-  const recovery = attempt.error ? safeRecovery(attempt.error) : undefined;
+  const recovery = attempt.error ? safeRecovery(attempt.error, attempt.diagnostic, attempt.cleanupDiagnostic) : undefined;
   return {
     id: attempt.id, state: attempt.state,
     ...(attempt.expiresAt === undefined ? {} : { expiresAt: attempt.expiresAt }),
@@ -137,7 +137,8 @@ function safeLoopbackUrl(value: string): string {
 /** One attempt owner per process; storage commit uses the configuration resource reservation. */
 export class AuthenticationService {
   private active?: Attempt;
-  private cleanupFailed = false;
+  /** Set once a proxy cleanup fails; the process then refuses every later login. */
+  private cleanupFailure?: LoginDiagnostic;
   constructor(private readonly authority: RegistrationAuthority,
               private readonly browser: BrowserLogin,
               private readonly verify: VerifyRegistration, private readonly observer: Observer = noObserver) {}
@@ -148,7 +149,12 @@ export class AuthenticationService {
   }
 
   async start(deviceName?: string): Promise<LoginStatus> {
-    if (this.cleanupFailed) throw failure('UPSTREAM_ERROR', 'Previous browser proxy cleanup failed; restart the process');
+    if (this.cleanupFailure) {
+      // Name the failed cleanup, but not its attempt's write: this refused login wrote nothing.
+      const { schemaVersion, id, component, attemptId, stage, reason } = this.cleanupFailure;
+      throw failure('UPSTREAM_ERROR', 'Previous browser proxy cleanup failed; restart the process',
+        { schemaVersion, id, component, attemptId, stage, reason });
+    }
     if (this.active?.running) throw failure('LOGIN_IN_PROGRESS', 'Login is already in progress');
     let finishDone!: () => void;
     const done = new Promise<void>(resolve => { finishDone = resolve; });
@@ -310,9 +316,9 @@ export class AuthenticationService {
       if (verified) attempt.state = 'ready';
     }
     catch {
-      this.cleanupFailed = true;
       attempt.state = 'failed';
       attempt.cleanupDiagnostic = loginDetail(attempt, 'cleanup_failed');
+      this.cleanupFailure = attempt.cleanupDiagnostic;
       attempt.error ??= 'UPSTREAM_ERROR';
       attempt.diagnostic ??= attempt.cleanupDiagnostic;
       this.stageEvent(attempt, 'error', attempt.cleanupDiagnostic.id, attempt.cleanupDiagnostic.reason);

@@ -93,7 +93,9 @@ export class AlexaBrowserLogin implements BrowserLogin {
           } catch { fail(failed()); }
           return;
         }
-        if (error || !announced || !value || typeof value !== 'object') { fail(failed()); return; }
+        if (error || !announced) { fail(failed()); return; }
+        // Success may still carry no usable registration: without an authorization code the pinned upstream
+        // reports its login cookie string. The service classifies the value without exposing it.
         settled = true;
         result.resolve(value);
       });
