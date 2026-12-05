@@ -38,6 +38,7 @@ jobs:
           candidate="$RUNNER_TEMP/alexa-candidate-artifact"
           trap 'git worktree remove --force "$baseline" || true; rm -rf "$previous" "$candidate"' EXIT
           git worktree add --detach "$baseline" ef1606b4b920b43611f54cf07f6f0d4efec82748
-          (cd "$baseline" && npm ci --offline --ignore-scripts && ALEXA_PRIVATE_ARTIFACT_DIR="$previous" npm run package:verify)
+          # Stage the baseline lockfile independently; the candidate cache may no longer contain its versions.
+          (cd "$baseline" && npm ci --prefer-offline --ignore-scripts && ALEXA_PRIVATE_ARTIFACT_DIR="$previous" npm run package:verify)
           ALEXA_PRIVATE_ARTIFACT_DIR="$candidate" npm run package:verify
           npm run package:rollback -- "$previous" "$candidate"
