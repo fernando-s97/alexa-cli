@@ -26,10 +26,10 @@ Candidate defaults permit local configuration inspection and auth status only, n
 
 | Operation | Existing permission | Data / risk | Effect | Retry posture | Proposed default |
 | --- | --- | --- | --- | --- | --- |
-| `setup` | `config:write` | Executable trust / persistent configuration | local mutation; later code execution | no | operator only |
-| `get_config_status` | `config:read` | Local metadata; status may execute configured read command | read/status | read-only status | default; minimize output |
-| `validate_config` | `config:read` | Local metadata; status may execute configured read command | read/status | read-only status | default; minimize output |
-| `configure` | `config:write` | Executable trust / persistent configuration | local mutation; later code execution | no | operator only |
+| `setup` | `config:write` | Persistent application settings; credential wiring stays local | local settings mutation only | no | operator only |
+| `get_config_status` | `config:read` | Local configuration metadata | read/status; no credential command | read-only status | default; minimize output |
+| `validate_config` | `config:read` | Typed settings input | validate only; no credential command | no writes | default; minimize output |
+| `configure` | `config:write` | Persistent application settings; credential wiring stays local | local settings mutation only | no | operator only |
 | `login` | `auth:login` | Authentication and external store | browser and credential write | no | explicit grant |
 | `get_auth_status` | `auth:status` | Local metadata; status may execute configured read command | read/status | read-only status | default; minimize output |
 | `cancel_login` | `auth:cancel` | Authentication state | local attempt cancel; no rollback | no | explicit grant |
