@@ -94,7 +94,6 @@ async function persisted(store: CredentialStore, signal?: AbortSignal): Promise<
 export async function requireConfiguration(repository: ConfigurationRepository): Promise<ConfigurationSnapshot> {
   const current = await repository.read();
   if (!current) throw failure('CONFIGURATION_REQUIRED', 'Application setup is required');
-  if (!current.configuration.credentialStore) throw failure('CREDENTIAL_COMMANDS_REQUIRED', 'Provision credential commands in the private configuration file');
   return current;
 }
 

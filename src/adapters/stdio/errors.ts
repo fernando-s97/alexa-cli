@@ -5,7 +5,6 @@ const recovery: Partial<Record<ErrorCode, { operation: string; retrySafe: boolea
   CONFIGURATION_REQUIRED: { operation: 'setup', retrySafe: true },
   INVALID_CONFIG: { operation: 'get_config_status', retrySafe: true },
   CONFIGURATION_CONFLICT: { operation: 'get_config_status', retrySafe: false },
-  CREDENTIAL_COMMANDS_REQUIRED: { operation: 'get_config_status', retrySafe: false },
   CREDENTIAL_MISSING: { operation: 'login', retrySafe: true },
   CREDENTIAL_INVALID: { operation: 'get_auth_status', retrySafe: false },
   AUTH_EXPIRED: { operation: 'login', retrySafe: false },

@@ -4,9 +4,8 @@ Start with node --version and alexa-cli --version. Use the exact .nvmrc referenc
 
 | Symptom/code | Safe next action |
 | --- | --- |
-| CREDENTIAL_COMMANDS_REQUIRED | Stop CLI and MCP and provision `credentialStore` in the private configuration file. Tool input cannot provide it. |
 | FORBIDDEN | Check the exact launch grants and host approvals; do not grant config:write to an agent. Restart the process with only the needed capability. |
-| CONFIGURATION_REQUIRED / INVALID_CONFIG | Verify the selected file and native permissions in a trusted terminal. Use config validate and operator-only setup/update for typed settings. For a persisted invalid file, stop CLI and MCP and repair it locally. |
+| CONFIGURATION_REQUIRED / INVALID_CONFIG | Verify the selected file and native permissions in a trusted terminal. Use config validate and operator-only setup/update. |
 | CREDENTIAL_MISSING / AUTH_EXPIRED | Confirm the trusted backend and perform explicit login if authorized. Never send registration to support. |
 | CREDENTIAL_INVALID | The stored record could not be used. Inspect the sanitized diagnostic without printing the registration. |
 | CREDENTIAL_STORE_UNAVAILABLE | Authentication could not be checked. Inspect read-only auth status and the diagnostic stage and reason. Correct the configured reader rather than signing in again. |

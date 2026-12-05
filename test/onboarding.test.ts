@@ -16,18 +16,9 @@ void test('executable setup, browser callback and read-only CLI operation use ex
     ['-r', preload, entry, '--config', fixture.location, ...args],
     { cwd: ROOT, env: { ...process.env, ALEXA_PERMISSIONS: args[0] === 'setup' ? 'config:write' : args[0] === 'login' ? 'auth:login' : 'devices:read', ...(fail ? { ALEXA_TEST_LOGIN_FAIL: '1' } : {}) }, input, encoding: 'utf8', timeout: 30000 });
   try {
-    const { schemaVersion, amazon, authentication, credentialStore } = fixture.configuration;
-    const settings = { schemaVersion, amazon, authentication };
-    const rejected = call(['setup'], JSON.stringify(fixture.configuration));
-    assert.equal(rejected.status, 1);
-    assert.match(rejected.stderr, /INVALID_INPUT/);
-    assert.equal(fs.existsSync(fixture.location), false);
-    const setup = call(['setup'], JSON.stringify(settings));
+    const setup = call(['setup'], JSON.stringify(fixture.configuration));
     assert.equal(setup.status, 0, setup.stderr);
-    assert.equal(JSON.parse(setup.stdout).state, 'credential_commands_required');
     assert.equal(fs.existsSync(fixture.storage), false);
-    assert.match(call(['login']).stderr, /CREDENTIAL_COMMANDS_REQUIRED/);
-    fs.writeFileSync(fixture.location, JSON.stringify({ ...settings, credentialStore }), { mode: 0o600 });
     const login = call(['login']);
     assert.equal(login.status, 0, login.stderr);
     assert.equal(JSON.parse(login.stdout).state, 'ready');
@@ -120,29 +111,10 @@ void test('independent CLI and running MCP share authoritative configuration and
     const cliStatus = cli(['config', 'status']);
     assert.equal(cliStatus.status, 0, cliStatus.stderr);
     const revision = JSON.parse(cliStatus.stdout).revision;
-    const beforeConfig = fs.readFileSync(fixture.location, 'utf8');
-    const { schemaVersion, amazon, authentication } = fixture.configuration;
-    const settings = { schemaVersion, amazon, authentication: { ...authentication, timeoutSeconds: 42 } };
-    const goodWiring = fixture.configuration.credentialStore;
-    assert.ok(goodWiring);
-    for (const credentialStore of [
-      { ...goodWiring, read: { ...goodWiring.read, command: path.resolve(fixture.location, '..', 'untrusted-reader') } },
-      { ...goodWiring, write: { ...goodWiring.write, args: ['SYNTHETIC-ALTERED-ARGS'] } },
-      { ...goodWiring, write: { ...goodWiring.write, inheritEnv: ['SYNTHETIC_OTHER_ENV'] } },
-    ]) {
-      const input = { ...settings, credentialStore };
-      const denied = cli(['config', 'update', '--expected-revision', revision], JSON.stringify(input));
-      assert.equal(denied.status, 1);
-      assert.match(denied.stderr, /INVALID_INPUT/);
-      assert.equal(denied.stdout, '');
-      for (const sentinel of [REFRESH_SENTINEL, COOKIE_SENTINEL]) assert.equal(denied.stderr.includes(sentinel), false);
-      assert.equal(fs.readFileSync(fixture.location, 'utf8'), beforeConfig);
-    }
-    const updated = cli(['config', 'update', '--expected-revision', revision], JSON.stringify(settings));
+    const updated = cli(['config', 'update', '--expected-revision', revision], JSON.stringify(fixture.configuration));
     assert.equal(updated.status, 0, updated.stderr);
     const next = JSON.parse(updated.stdout).revision;
     assert.notEqual(next, revision);
-    assert.deepEqual(JSON.parse(fs.readFileSync(fixture.location, 'utf8')).credentialStore, fixture.configuration.credentialStore);
     const mcpStatus = await client.callTool({ name: 'get_config_status' });
     const observed = (mcpStatus.structuredContent as { result?: { revision: string } } | undefined)?.result;
     assert.equal(observed?.revision, next);

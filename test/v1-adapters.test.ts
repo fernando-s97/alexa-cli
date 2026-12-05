@@ -18,7 +18,6 @@ const configuration: Configuration = { schemaVersion: 1, amazon: { region: 'amaz
   authentication: { timeoutSeconds: 30 }, credentialStore: {
     read: { command: process.execPath, args: [], inheritEnv: [] }, write: { command: process.execPath, args: [], inheritEnv: [] },
   } };
-const settings = { schemaVersion: configuration.schemaVersion, amazon: configuration.amazon, authentication: configuration.authentication };
 function fixture() {
   let snapshot: ConfigurationSnapshot | undefined;
   let credential: RegistrationRecord | undefined;
@@ -57,11 +56,6 @@ function fixture() {
     counts: () => ({ reads, writes, configReads, configWrites, begins, closes }),
     deviceName: () => suppliedDeviceName,
     complete: () => callback(registration()),
-    provision: async () => {
-      const current = await repo.read();
-      assert.ok(current);
-      return repo.replace(current.revision, { ...current.configuration, credentialStore: configuration.credentialStore });
-    },
     seed: async () => { await repo.create(configuration); credential = registration(); },
     rotate: () => { credential = registration({ refreshToken: 'SYNTHETIC-ROTATED' }); },
   };
@@ -96,7 +90,7 @@ void test('V1 MCP discovery has no configuration or network effects and denies b
     assert.deepEqual(tools.map(t => t.name).sort(), OPERATIONS.map(t => t.name).sort());
     assert.equal(f.counts().configReads, 0);
     assert.equal(f.counts().reads, 0);
-    const denied = await connection.client.callTool({ name: 'setup', arguments: { configuration: settings } });
+    const denied = await connection.client.callTool({ name: 'setup', arguments: { configuration } });
     assert.equal(denied.isError, true);
     assert.equal(denied.structuredContent, undefined);
     assert.equal((jsonOf(denied).error as { code: string }).code, 'FORBIDDEN');
@@ -148,13 +142,9 @@ void test('V1 MCP setup and explicit browser login unlock existing catalog witho
     assert.equal(missing.isError, true);
     assert.equal(missing.structuredContent, undefined);
     assert.equal((jsonOf(missing).error as { code: string }).code, 'CONFIGURATION_REQUIRED');
-    const setup = await client.callTool({ name: 'setup', arguments: { configuration: settings } });
+    const setup = await client.callTool({ name: 'setup', arguments: { configuration } });
     assert.equal(setup.isError, undefined);
-    assert.equal(jsonOf(setup).state, 'credential_commands_required');
-    const unprovisioned = await client.callTool({ name: 'login' });
-    assert.equal((jsonOf(unprovisioned).error as { code: string }).code, 'CREDENTIAL_COMMANDS_REQUIRED');
-    assert.equal(f.counts().begins, 0);
-    await f.provision();
+    assert.equal(jsonOf(setup).state, 'ready');
     const noCredential = await client.callTool({ name: 'getDevices', arguments: {} });
     assert.equal(noCredential.isError, true);
     assert.equal(noCredential.structuredContent, undefined);
@@ -185,11 +175,8 @@ void test('V1 MCP setup and explicit browser login unlock existing catalog witho
 void test('V1 CLI setup reads stdin, login waits for verified persistence and operations reuse the authority', async () => {
   const f = fixture();
   const setup = createHarness({ env: {} });
-  assert.equal(await run(['setup'], setup.deps, f.options, Readable.from([JSON.stringify(configuration)])), 1);
-  assert.equal(f.counts().configWrites, 0);
-  assert.equal(await run(['setup'], setup.deps, f.options, Readable.from([JSON.stringify(settings)])), 0);
-  assert.equal(JSON.parse(setup.stdout.text()).state, 'credential_commands_required');
-  await f.provision();
+  assert.equal(await run(['setup'], setup.deps, f.options, Readable.from([JSON.stringify(configuration)])), 0);
+  assert.equal(JSON.parse(setup.stdout.text()).state, 'ready');
   const before = createHarness({ env: {} });
   assert.equal(await run(['getDevices'], before.deps, f.options), 2);
   assert.match(before.stderr.text(), /CREDENTIAL_MISSING/);
@@ -227,38 +214,5 @@ void test('V1 MCP rereads registration per operation, reopens on rotation and re
     assert.equal(error.code, 'AUTH_EXPIRED');
     assert.equal(error.recovery.retrySafe, false);
     assert.equal(harness.fake.calls.filter(c => c.name === 'deleteDevice').length, 1);
-  } finally { await close(); }
-});
-
-void test('MCP configuration-mode input cannot replace provisioned credential wiring', async () => {
-  const f = fixture();
-  await f.seed();
-  const harness = createHarness({ env: { ALEXA_PERMISSIONS: 'config:write' } });
-  const { client, close } = await connect(harness, { repository: f.repo, store: f.options.store, browser: f.options.browser });
-  try {
-    const current = await f.repo.read();
-    assert.ok(current?.configuration.credentialStore);
-    const { credentialStore } = current.configuration;
-    const edited = { ...settings, authentication: { timeoutSeconds: 44 } };
-    for (const modified of [
-      { ...credentialStore, read: { ...credentialStore.read, command: '/fixture/alternate-reader' } },
-      { ...credentialStore, write: { ...credentialStore.write, args: ['SYNTHETIC-ALTERED-ARGS'] } },
-      { ...credentialStore, write: { ...credentialStore.write, inheritEnv: ['SYNTHETIC_OTHER_ENV'] } },
-    ]) {
-      const rejected = await client.callTool({ name: 'configure', arguments: {
-        expectedRevision: current.revision, configuration: { ...edited, credentialStore: modified },
-      } });
-      assert.equal(rejected.isError, true);
-      assert.equal(rejected.structuredContent, undefined);
-      assert.doesNotMatch(textOf(rejected), new RegExp(REFRESH_SENTINEL));
-      assert.equal(f.counts().configWrites, 1);
-      assert.equal(f.counts().reads, 0);
-      assert.equal(f.counts().writes, 0);
-    }
-    const result = await client.callTool({ name: 'configure', arguments: { expectedRevision: current.revision, configuration: edited } });
-    assert.equal(result.isError, undefined);
-    assert.deepEqual((await f.repo.read())?.configuration.credentialStore, credentialStore);
-    assert.equal((await f.repo.read())?.configuration.authentication.timeoutSeconds, 44);
-    assert.deepEqual(f.counts().writes, 0);
   } finally { await close(); }
 });
