@@ -3,6 +3,7 @@ import test from 'node:test';
 import { Readable } from 'node:stream';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { createMcpServer } from '../src/adapters/mcp/server';
 import { run } from '../src/adapters/cli/run';
 import { OPERATIONS } from '../src/application/administration/operations';
@@ -106,8 +107,11 @@ void test('V1 MCP discovery has no configuration or network effects and denies b
     // The SDK must not strip unknown keys before shared validation.
     const malformed = await connection.client.callTool({ name: 'getDevices', arguments: { unexpected: true } });
     assert.equal(malformed.isError, true);
+    assert.equal((jsonOf(malformed).error as { code: string }).code, 'INVALID_INPUT');
     const malformedAdmin = await connection.client.callTool({ name: 'login', arguments: { unexpected: true } });
     assert.equal(malformedAdmin.isError, true);
+    assert.equal((jsonOf(malformedAdmin).error as { code: string }).code, 'INVALID_INPUT');
+    assert.doesNotMatch(textOf(malformed) + textOf(malformedAdmin), /unexpected/);
     assert.equal(f.counts().configReads, 0);
     assert.equal(f.counts().begins, 0);
     assert.equal(f.counts().configWrites, 0);
@@ -250,7 +254,9 @@ void test('MCP configuration-mode input cannot replace provisioned credential wi
       } });
       assert.equal(rejected.isError, true);
       assert.equal(rejected.structuredContent, undefined);
+      assert.equal((jsonOf(rejected).error as { code: string }).code, 'INVALID_INPUT');
       assert.doesNotMatch(textOf(rejected), new RegExp(REFRESH_SENTINEL));
+      assert.doesNotMatch(textOf(rejected), /SYNTHETIC|alternate-reader/);
       assert.equal(f.counts().configWrites, 1);
       assert.equal(f.counts().reads, 0);
       assert.equal(f.counts().writes, 0);
@@ -260,5 +266,71 @@ void test('MCP configuration-mode input cannot replace provisioned credential wi
     assert.deepEqual((await f.repo.read())?.configuration.credentialStore, credentialStore);
     assert.equal((await f.repo.read())?.configuration.authentication.timeoutSeconds, 44);
     assert.deepEqual(f.counts().writes, 0);
+  } finally { await close(); }
+});
+
+void test('MCP lists each strict input schema exactly as the SDK lists that schema', async () => {
+  const reference = new McpServer({ name: 'strict-schema-reference', version: '1' });
+  for (const operation of OPERATIONS) {
+    if ('exposure' in operation && !operation.exposure.mcp) continue;
+    reference.registerTool(operation.name, { inputSchema: operation.input, outputSchema: { result: operation.output } },
+      () => ({ content: [] }));
+  }
+  const referenceClient = new Client({ name: 'strict-schema-reference', version: '1' });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await reference.connect(b);
+  await referenceClient.connect(a);
+  const { client, close } = await connect(createHarness({ env: {} }), fixture().options);
+  try {
+    const expected = (await referenceClient.listTools()).tools;
+    const listed = new Map((await client.listTools()).tools.map(tool => [tool.name, tool.inputSchema]));
+    assert.equal(listed.size, expected.length);
+    for (const tool of expected) assert.deepEqual(listed.get(tool.name), tool.inputSchema, tool.name);
+    type Listed = { additionalProperties?: unknown; properties: Record<string, Listed> };
+    const settingsSchema = (listed.get('setup') as Listed).properties.configuration;
+    assert.equal(settingsSchema.additionalProperties, false);
+    assert.equal(settingsSchema.properties.amazon.additionalProperties, false);
+    assert.equal('credentialStore' in settingsSchema.properties, false);
+  } finally {
+    await close();
+    await referenceClient.close();
+    await reference.close();
+  }
+});
+
+void test('MCP answers arguments outside the strict schemas with the shared JSON error', async () => {
+  const f = fixture(), harness = createHarness({ env: {} });
+  const { client, close } = await connect(harness, f.options);
+  const invalidSettings = [
+    { ...settings, amazon: { ...settings.amazon, region: 'SYNTHETIC-REGION.example' } },
+    { ...settings, amazon: { ...settings.amazon, 'SYNTHETIC-NESTED-KEY': 'SYNTHETIC-VALUE' } },
+    { ...settings, authentication: { 'SYNTHETIC-NESTED-KEY': 1 } },
+    { ...settings, authentication: { timeoutSeconds: 'SYNTHETIC-VALUE' } },
+    { ...settings, credentialStore: configuration.credentialStore },
+  ];
+  const rejected = async (name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name, arguments: args });
+    assert.equal(result.isError, true, name);
+    assert.equal(result.structuredContent, undefined, name);
+    assert.deepEqual(jsonOf(result), { error: { code: 'INVALID_INPUT', message: 'Invalid operation input' } }, name);
+    assert.doesNotMatch(textOf(result), /SYNTHETIC/, name);
+  };
+  try {
+    for (const candidate of invalidSettings) {
+      await rejected('validate_config', { configuration: candidate });
+      await rejected('setup', { configuration: candidate });
+    }
+    await rejected('validate_config', { configuration: settings, 'SYNTHETIC-TOP-KEY': 'SYNTHETIC-VALUE' });
+    await rejected('setup', {});
+    assert.equal(f.counts().configWrites, 0);
+    assert.equal((await client.callTool({ name: 'setup', arguments: { configuration: settings } })).isError, undefined);
+    for (const candidate of invalidSettings) await rejected('configure', { expectedRevision: '1', configuration: candidate });
+    await rejected('configure', { expectedRevision: '1', configuration: settings, 'SYNTHETIC-TOP-KEY': 'SYNTHETIC-VALUE' });
+    await rejected('configure', { expectedRevision: 1, configuration: settings });
+    await rejected('getDevices', { 'SYNTHETIC-TOOL-KEY': 'SYNTHETIC-VALUE' });
+    await rejected('login', { deviceName: 'SYNTHETIC\u0007' });
+    const { reads, writes, configWrites, begins } = f.counts();
+    assert.deepEqual({ reads, writes, configWrites, begins }, { reads: 0, writes: 0, configWrites: 1, begins: 0 });
+    assert.deepEqual(harness.fake.calls, []);
   } finally { await close(); }
 });

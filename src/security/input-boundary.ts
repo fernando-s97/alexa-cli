@@ -1,5 +1,5 @@
 /** Shared application input limit, before recursive Zod validation or effects.
- * SDK framing/initial tool-schema validation occur before this boundary. */
+ * Before it, MCP only frames messages, requires tool arguments to be an object and copies them as JSON. */
 export function isBoundedInput(input: unknown): boolean {
   const stack: { value: unknown; depth: number }[] = [{ value: input, depth: 0 }];
   let nodes = 0, bytes = 0;

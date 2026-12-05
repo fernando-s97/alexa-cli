@@ -85,6 +85,56 @@ void test('executable stdio MCP discovers and authenticates against external com
   } finally { await client.close(); fixture.cleanup(); }
 });
 
+void test('stdio MCP settings tools answer invalid input with the shared JSON error and change nothing', { timeout: 120000 }, async () => {
+  const fixture = provisionFixture(false, false);
+  const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
+  const transport = new StdioClientTransport({
+    command: process.execPath, args: ['-r', preload, entry, '--mcp', '--config', fixture.location],
+    cwd: ROOT, env: { ...env, ALEXA_PERMISSIONS: 'config:write' }, stderr: 'pipe',
+  });
+  const client = new Client({ name: 'settings-input-fixture', version: '1' });
+  const { schemaVersion, amazon, authentication, credentialStore } = fixture.configuration;
+  const settings = { schemaVersion, amazon, authentication };
+  const invalid = [
+    { ...settings, amazon: { ...amazon, region: 'SYNTHETIC-REGION.example' } },
+    { ...settings, amazon: { ...amazon, 'SYNTHETIC-NESTED-KEY': 'SYNTHETIC-VALUE' } },
+    { ...settings, authentication: { ...authentication, 'SYNTHETIC-NESTED-KEY': 1 } },
+    { ...settings, authentication: { ...authentication, timeoutSeconds: 'SYNTHETIC-VALUE' } },
+    { ...settings, credentialStore },
+  ];
+  const text = (result: Awaited<ReturnType<Client['callTool']>>) =>
+    (result.content as { text?: string }[]).map(item => item.text ?? '').join('');
+  const rejected = async (name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name, arguments: args });
+    assert.equal(result.isError, true, name);
+    assert.equal(result.structuredContent, undefined, name);
+    assert.deepEqual(JSON.parse(text(result)), { error: { code: 'INVALID_INPUT', message: 'Invalid operation input' } }, name);
+    assert.doesNotMatch(text(result), /SYNTHETIC/, name);
+  };
+  try {
+    await client.connect(transport);
+    for (const configuration of invalid) {
+      await rejected('validate_config', { configuration });
+      await rejected('setup', { configuration });
+    }
+    await rejected('validate_config', { configuration: settings, 'SYNTHETIC-TOP-KEY': 'SYNTHETIC-VALUE' });
+    await rejected('setup', { configuration: settings, 'SYNTHETIC-TOP-KEY': 'SYNTHETIC-VALUE' });
+    assert.equal(fs.existsSync(fixture.location), false);
+    const setup = await client.callTool({ name: 'setup', arguments: { configuration: settings } });
+    assert.equal(setup.isError, undefined, text(setup));
+    const status = await client.callTool({ name: 'get_config_status' });
+    const revision = (status.structuredContent as { result: { revision: string } }).result.revision;
+    const before = fs.readFileSync(fixture.location, 'utf8');
+    for (const configuration of invalid) await rejected('configure', { expectedRevision: revision, configuration });
+    await rejected('configure', { expectedRevision: revision, configuration: settings, 'SYNTHETIC-TOP-KEY': 'SYNTHETIC-VALUE' });
+    assert.equal(fs.readFileSync(fixture.location, 'utf8'), before);
+    const updated = await client.callTool({ name: 'configure', arguments: {
+      expectedRevision: revision, configuration: { ...settings, authentication: { timeoutSeconds: 42 } } } });
+    assert.equal(updated.isError, undefined, text(updated));
+    assert.equal(JSON.parse(fs.readFileSync(fixture.location, 'utf8')).authentication.timeoutSeconds, 42);
+  } finally { await client.close(); fixture.cleanup(); }
+});
+
 void test('independent CLI and running MCP share authoritative configuration and external credentials', { timeout: 120000 }, async () => {
   const fixture = provisionFixture(true, false);
   const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
