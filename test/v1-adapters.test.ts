@@ -49,11 +49,11 @@ function fixture() {
     async read() { reads++; return credential ? { state: 'present', registration: credential } : { state: 'missing' }; },
     async write(value) { writes++; credential = value; return { state: 'acknowledged' }; },
   };
-  const browser: BrowserLogin = { async begin(_configuration, _signal, deviceName) {
+  const browser: BrowserLogin = { begin(_configuration, _signal, deviceName) {
     begins++;
     suppliedDeviceName = deviceName;
     const pending = new Promise<unknown>(resolve => { callback = resolve; });
-    return { url: 'http://127.0.0.1:8080/', registration: pending, async close() { closes++; } };
+    return { ready: Promise.resolve('http://127.0.0.1:8080/'), registration: pending, async close() { closes++; } };
   } };
   return { repo, options: { repository: repo, store: () => store, browser, policy: fixturePolicy },
     counts: () => ({ reads, writes, configReads, configWrites, begins, closes }),
@@ -143,7 +143,7 @@ void test('MCP does not offer login recovery for unreadable or malformed stored 
 });
 
 type SafeError = { code: string; message: string; recovery?: unknown; diagnostic?: LoginDiagnostic; cleanupDiagnostic?: LoginDiagnostic };
-type AttemptStatus = { id: string; state: string; error?: string; recovery?: unknown; diagnostic?: LoginDiagnostic; cleanupDiagnostic?: LoginDiagnostic };
+type AttemptStatus = { id: string; state: string; url?: string; error?: string; recovery?: unknown; diagnostic?: LoginDiagnostic; cleanupDiagnostic?: LoginDiagnostic };
 const unusableStoredRecord: CredentialDiagnostic = { schemaVersion: 1, id: 'fixture-read-id', component: 'credential_store',
   operation: 'read', reason: 'invalid_schema', elapsedMs: 1, timeoutMs: 15000, maxBytes: 1048576, dispatch: 'possibly_dispatched' };
 const unusableLoginResult = { csrf: 'SYNTHETIC-PRIVATE-LOGIN-RESULT' };
@@ -311,17 +311,29 @@ void test('CLI and MCP ask for a status check, not a repeated login, when verifi
   assert.equal(h.counts().writes, 0);
 });
 
-/** Fake upstream cookie module behind the real browser adapter; stopping its proxy can fail. */
+/**
+ * Fake upstream cookie module behind the real browser adapter. Like the pinned upstream, it holds a proxy only once it
+ * announces one, and calls the stop callback only when it had a proxy to close. Closing that proxy can fail.
+ */
 function upstreamLogin(stopFails = false) {
   let callback: ((error: Error | null, value?: unknown) => void) | undefined;
-  let starts = 0, stops = 0;
+  let starts = 0, stops = 0, proxy = false;
   const cookie: AlexaCookieApi = {
     generateAlexaCookie(_email, _password, _options, done) { starts++; callback = done; },
-    stopProxyServer(done) { stops++; done?.(stopFails ? new Error('SYNTHETIC-PRIVATE-STOP') : null); },
+    stopProxyServer(done) {
+      stops++;
+      if (proxy) done?.(stopFails ? new Error('SYNTHETIC-PRIVATE-STOP') : null);
+      proxy = false;
+    },
   };
+  // The pinned upstream announces its proxy through the error argument, then reports the login result.
+  const announce = (url: string) => { proxy = true; callback?.(new Error('Please open ' + url + ' with your browser and login to Amazon.')); };
   return { cookie, counts: () => ({ starts, stops }), started: () => starts > 0,
-    // The pinned upstream announces its proxy through the error argument, then reports the login result.
-    announce: () => callback?.(new Error('Please open http://127.0.0.1:8080/ with your browser and login to Amazon.')),
+    announce: () => announce('http://127.0.0.1:8080/'),
+    // A proxy is listening, but not on a loopback address the adapter accepts.
+    announceElsewhere: () => announce('http://192.0.2.1:8080/'),
+    // What the pinned upstream reports when its proxy cannot listen, for example on an occupied port.
+    failStart: () => callback?.(new Error('Proxy Server could not be initialized. Check Logs.'), null),
     finish: (error: Error | null, value?: unknown) => callback?.(error, value) };
 }
 /** Runtime options without a browser fixture, so the runtime uses the real adapter over the fake upstream. */
@@ -329,14 +341,20 @@ function realBrowser(f: Awaited<ReturnType<typeof loginFixture>>) {
   return { repository: f.repo, store: f.options.store, policy: fixturePolicy };
 }
 async function startMcpLogin(client: Client, upstream: ReturnType<typeof upstreamLogin>): Promise<AttemptStatus> {
-  const starting = client.callTool({ name: 'login', arguments: {} });
-  await until(upstream.started);
-  upstream.announce();
-  const pending = jsonOf(await starting) as AttemptStatus;
+  const starts = upstream.counts().starts;
+  let answered = false;
+  const starting = client.callTool({ name: 'login', arguments: {} }).finally(() => { answered = true; });
+  await until(() => answered || upstream.counts().starts > starts);
+  if (upstream.counts().starts > starts) upstream.announce();
+  const started = await starting;
+  assert.equal(started.isError, undefined, 'login did not start: ' + textOf(started));
+  const pending = jsonOf(started) as AttemptStatus;
   assert.equal(pending.state, 'pending');
   return pending;
 }
 
+// Nothing was written, so login is safe to repeat once the process restarts.
+const restartFirst = { operation: 'restart', retrySafe: true, restartBeforeLogin: true };
 const upstreamResults = [
   { error: undefined, value: null, code: 'LOGIN_RESULT_INVALID', stage: 'candidate_verification', reason: 'candidate_invalid',
     recovery: { operation: 'login', retrySafe: true } },
@@ -399,7 +417,7 @@ void test('CLI and MCP ask for a restart after a failed proxy cleanup, and MCP r
   assert.equal(error.code, 'LOGIN_RESULT_INVALID');
   assert.equal(error.diagnostic?.reason, 'candidate_invalid');
   assert.equal(error.cleanupDiagnostic?.reason, 'cleanup_failed');
-  assert.deepEqual(error.recovery, { operation: 'restart', retrySafe: true });
+  assert.deepEqual(error.recovery, restartFirst);
   assert.equal(f.counts().writes, 0);
 
   const g = await loginFixture('missing');
@@ -414,19 +432,153 @@ void test('CLI and MCP ask for a restart after a failed proxy cleanup, and MCP r
     assert.equal(status.error, 'LOGIN_RESULT_INVALID');
     assert.equal(status.diagnostic?.reason, 'candidate_invalid');
     assert.equal(status.cleanupDiagnostic?.reason, 'cleanup_failed');
-    assert.deepEqual(status.recovery, { operation: 'restart', retrySafe: true });
-    // Calling login again without the restart gets the same advice, not a bare integration failure.
+    assert.deepEqual(status.recovery, restartFirst);
+    // Calling login again without the restart is refused before it starts, and names the failed cleanup.
     const retry = await connection.client.callTool({ name: 'login', arguments: {} });
     assert.equal(retry.isError, true);
     const refused = jsonOf(retry).error as SafeError;
-    assert.equal(refused.code, 'UPSTREAM_ERROR');
-    assert.deepEqual(refused.recovery, { operation: 'restart', retrySafe: true });
-    assert.equal(refused.diagnostic?.attemptId, pending.id);
-    assert.equal(refused.diagnostic?.reason, 'cleanup_failed');
+    assert.equal(refused.code, 'LOGIN_UNAVAILABLE');
+    assert.deepEqual(refused.recovery, restartFirst);
+    assert.equal(refused.diagnostic, undefined);
+    assert.deepEqual(refused.cleanupDiagnostic, status.cleanupDiagnostic);
     assert.deepEqual(mcpUpstream.counts(), { starts: 1, stops: 1 });
     assert.equal(g.counts().writes, 0);
     assert.doesNotMatch(text + textOf(retry) + cli.stderr.text(), /SYNTHETIC/);
   } finally { await connection.close(); }
+});
+
+void test('CLI and MCP report a proxy that could not start, and the same MCP server can log in afterwards', async () => {
+  const f = await loginFixture('missing');
+  const upstream = upstreamLogin();
+  const cli = createHarness({ env: {}, alexaCookie: upstream.cookie });
+  const login = run(['login'], cli.deps, realBrowser(f));
+  await until(upstream.started);
+  upstream.failStart();
+  assert.equal(await login, 1);
+  const error = cliError(cli.stderr.text());
+  assert.equal(error.code, 'UPSTREAM_ERROR');
+  assert.equal(error.diagnostic?.stage, 'browser');
+  assert.equal(error.diagnostic?.reason, 'operation_failed');
+  assert.equal(error.cleanupDiagnostic, undefined);
+  assert.equal(error.recovery, undefined);
+  // No proxy was announced, so there was nothing to stop.
+  assert.deepEqual(upstream.counts(), { starts: 1, stops: 0 });
+
+  const g = await loginFixture('missing');
+  const mcpUpstream = upstreamLogin();
+  const harness = createHarness({ env: {}, alexaCookie: mcpUpstream.cookie });
+  const connection = await connect(harness, realBrowser(g));
+  try {
+    const starting = connection.client.callTool({ name: 'login', arguments: {} });
+    await until(mcpUpstream.started);
+    mcpUpstream.failStart();
+    const failed = await starting;
+    assert.equal(failed.isError, true);
+    const failure = jsonOf(failed).error as SafeError;
+    assert.equal(failure.code, 'UPSTREAM_ERROR');
+    assert.equal(failure.diagnostic?.stage, 'browser');
+    assert.equal(failure.cleanupDiagnostic, undefined);
+    assert.equal(failure.recovery, undefined);
+    // Once the port is free, the same server starts the next login.
+    const pending = await startMcpLogin(connection.client, mcpUpstream);
+    assert.equal(pending.url, 'http://127.0.0.1:8080/');
+    await connection.client.callTool({ name: 'cancel_login', arguments: { attemptId: pending.id } });
+    await until(() => mcpUpstream.counts().stops === 1);
+    assert.deepEqual(mcpUpstream.counts(), { starts: 2, stops: 1 });
+    assert.equal(g.counts().writes, 0);
+  } finally { await connection.close(); }
+});
+
+void test('CLI and MCP report an unconfirmed proxy stop before readiness, and MCP refuses login until a restart', async () => {
+  const f = await loginFixture('missing');
+  const upstream = upstreamLogin(true);
+  const cli = createHarness({ env: {}, alexaCookie: upstream.cookie });
+  const login = run(['login'], cli.deps, realBrowser(f));
+  await until(upstream.started);
+  upstream.announceElsewhere();
+  assert.equal(await login, 1);
+  const error = cliError(cli.stderr.text());
+  // The readiness failure remains the error; the failed stop is reported beside it.
+  assert.equal(error.code, 'UPSTREAM_ERROR');
+  assert.equal(error.diagnostic?.stage, 'browser');
+  assert.equal(error.diagnostic?.reason, 'operation_failed');
+  assert.equal(error.cleanupDiagnostic?.stage, 'cleanup');
+  assert.equal(error.cleanupDiagnostic?.reason, 'cleanup_failed');
+  assert.deepEqual(error.recovery, restartFirst);
+  assert.deepEqual(upstream.counts(), { starts: 1, stops: 1 });
+
+  const g = await loginFixture('missing');
+  const mcpUpstream = upstreamLogin(true);
+  const harness = createHarness({ env: {}, alexaCookie: mcpUpstream.cookie });
+  const connection = await connect(harness, realBrowser(g));
+  try {
+    const starting = connection.client.callTool({ name: 'login', arguments: {} });
+    await until(mcpUpstream.started);
+    mcpUpstream.announceElsewhere();
+    const failed = await starting;
+    assert.equal(failed.isError, true);
+    const failure = jsonOf(failed).error as SafeError;
+    assert.equal(failure.code, 'UPSTREAM_ERROR');
+    assert.equal(failure.diagnostic?.stage, 'browser');
+    assert.equal(failure.cleanupDiagnostic?.reason, 'cleanup_failed');
+    assert.deepEqual(failure.recovery, restartFirst);
+    const retry = await connection.client.callTool({ name: 'login', arguments: {} });
+    assert.equal(retry.isError, true);
+    const refused = jsonOf(retry).error as SafeError;
+    assert.equal(refused.code, 'LOGIN_UNAVAILABLE');
+    assert.deepEqual(refused.recovery, restartFirst);
+    assert.deepEqual(refused.cleanupDiagnostic, failure.cleanupDiagnostic);
+    // No second proxy was started, and nothing was written.
+    assert.deepEqual(mcpUpstream.counts(), { starts: 1, stops: 1 });
+    assert.equal(g.counts().writes, 0);
+    assert.doesNotMatch(cli.stdout.text() + cli.stderr.text() + textOf(failed) + textOf(retry), /SYNTHETIC/);
+  } finally { await connection.close(); }
+});
+
+void test('CLI and MCP keep the earlier write in view after a failed cleanup, and MCP refuses login until a restart', async () => {
+  // A status check comes first: the earlier attempt may have replaced the stored registration.
+  const reconcileFirst = { operation: 'get_auth_status', retrySafe: false, restartBeforeLogin: true };
+  for (const disposition of ['acknowledged', 'uncertain'] as const) {
+    const upstream = upstreamLogin(true);
+    const cli = createHarness({ env: {}, alexaCookie: upstream.cookie });
+    const f = await verificationFailure(cli, 'post_write', disposition);
+    const login = run(['login'], cli.deps, realBrowser(f));
+    await until(upstream.started);
+    upstream.announce();
+    upstream.finish(null, registration());
+    assert.equal(await login, 1);
+    const error = cliError(cli.stderr.text());
+    assert.equal(error.code, 'INVALID_CONFIG');
+    assert.equal(error.cleanupDiagnostic?.writeDisposition, disposition);
+    assert.deepEqual(error.recovery, reconcileFirst);
+    assert.equal(f.counts().writes, 1);
+
+    const mcpUpstream = upstreamLogin(true);
+    const harness = createHarness({ env: {}, alexaCookie: mcpUpstream.cookie });
+    const g = await verificationFailure(harness, 'post_write', disposition);
+    const connection = await connect(harness, realBrowser(g));
+    try {
+      const pending = await startMcpLogin(connection.client, mcpUpstream);
+      mcpUpstream.finish(null, registration());
+      const { status, text } = await attemptUntil(connection.client, pending.id, value => value.cleanupDiagnostic !== undefined);
+      assert.equal(status.error, 'INVALID_CONFIG');
+      assert.equal(status.diagnostic?.writeDisposition, disposition);
+      assert.deepEqual(status.recovery, reconcileFirst);
+      // The refused request did nothing; the earlier attempt's cleanup diagnostic still carries its write.
+      const retry = await connection.client.callTool({ name: 'login', arguments: {} });
+      assert.equal(retry.isError, true);
+      const refused = jsonOf(retry).error as SafeError;
+      assert.deepEqual(refused.recovery, reconcileFirst);
+      assert.equal(refused.code, 'LOGIN_UNAVAILABLE');
+      assert.equal(refused.diagnostic, undefined);
+      assert.deepEqual(refused.cleanupDiagnostic, status.cleanupDiagnostic);
+      assert.equal(refused.cleanupDiagnostic?.attemptId, pending.id);
+      assert.equal(refused.cleanupDiagnostic?.writeDisposition, disposition);
+      assert.equal(g.counts().writes, 1);
+      assert.deepEqual(mcpUpstream.counts(), { starts: 1, stops: 1 });
+      assert.doesNotMatch(cli.stdout.text() + cli.stderr.text() + text + textOf(retry), /do-not-leak|SYNTHETIC/);
+    } finally { await connection.close(); }
+  }
 });
 
 void test('V1 MCP setup and explicit browser login unlock existing catalog without restart', async () => {

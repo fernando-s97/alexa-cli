@@ -10,14 +10,24 @@ import type { CredentialDiagnostic, LoginDiagnostic, LoginStage, LoginReason, Wr
 import { safeRecovery, type Recovery } from '../../security/output-boundary';
 
 export interface BrowserAttempt {
-  readonly url: string;
+  /** Resolves with the private loopback URL once the browser proxy is ready. */
+  readonly ready: Promise<string>;
   readonly registration: Promise<unknown>;
+  /** Releases what the attempt owns, ready or not; rejects when the release cannot be confirmed. */
   close(): Promise<void>;
 }
 
 export interface BrowserLogin {
-  /** Resolves when a private loopback URL is ready; cancellation releases owned resources. */
-  begin(configuration: Configuration, signal: AbortSignal, deviceName?: string): Promise<BrowserAttempt>;
+  /** Starts an attempt and hands it over at once: the caller closes it however the attempt ends. */
+  begin(configuration: Configuration, signal: AbortSignal, deviceName?: string): BrowserAttempt;
+}
+
+/** Refuses a login before it starts. cleanupDiagnostic belongs to the earlier attempt, with its write if it had one. */
+export class LoginUnavailableError extends OperationError {
+  constructor(readonly cleanupDiagnostic: LoginDiagnostic) {
+    super('Login is unavailable until the process restarts', 'LOGIN_UNAVAILABLE');
+    this.name = 'LoginUnavailableError';
+  }
 }
 
 export type StoreFactory = (configuration: Configuration) => CredentialStore;
@@ -150,12 +160,7 @@ export class AuthenticationService {
   }
 
   async start(deviceName?: string): Promise<LoginStatus> {
-    if (this.cleanupFailure) {
-      // Name the failed cleanup, but not its attempt's write: this refused login wrote nothing.
-      const { schemaVersion, id, component, attemptId, stage, reason } = this.cleanupFailure;
-      throw failure('UPSTREAM_ERROR', 'Previous browser proxy cleanup failed; restart the process',
-        { schemaVersion, id, component, attemptId, stage, reason });
-    }
+    if (this.cleanupFailure) throw new LoginUnavailableError(this.cleanupFailure);
     if (this.active?.running) throw failure('LOGIN_IN_PROGRESS', 'Login is already in progress');
     let finishDone!: () => void;
     const done = new Promise<void>(resolve => { finishDone = resolve; });
@@ -173,11 +178,13 @@ export class AuthenticationService {
       await this.authority.store(current.configuration).read(attempt.controller.signal);
       cancellation(attempt);
       this.moveStage(attempt, 'browser');
-      attempt.browser = await this.browser.begin(current.configuration, attempt.controller.signal, deviceName);
-      // Attach a handler even if readiness validation/cancellation fails.
+      // From here finish() closes the attempt, even if it never becomes ready.
+      attempt.browser = this.browser.begin(current.configuration, attempt.controller.signal, deviceName);
+      // Attach a handler even if readiness or its validation fails.
       void attempt.browser.registration.catch(() => undefined);
+      const url = await attempt.browser.ready;
       cancellation(attempt);
-      attempt.url = safeLoopbackUrl(attempt.browser.url);
+      attempt.url = safeLoopbackUrl(url);
       attempt.state = 'pending';
       void this.complete(attempt, current);
       return status(attempt);

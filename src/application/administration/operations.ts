@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ConfigurationService, ConfigurationValidationError, settingsContract, type ConfigurationSnapshot } from '../configuration/contract';
-import { AuthenticationService, RegistrationAuthority } from '../authentication/service';
+import { AuthenticationService, LoginUnavailableError, RegistrationAuthority } from '../authentication/service';
 import type { RegistrationRecord } from '../credentials/registration';
 import type { ExecutionResult } from '../executor';
 import type { Diagnostic, LoginDiagnostic } from '../../shared/diagnostics';
@@ -136,6 +136,8 @@ export function createAdministrativeExecutor({ config, authority, authentication
           }
         }
       } catch (err) {
+        // A refused login has no diagnostic of its own; it names the earlier attempt's failed cleanup.
+        if (err instanceof LoginUnavailableError) return administrativeFailure(err.code, undefined, err.cleanupDiagnostic);
         return administrativeFailure(err instanceof OperationError ? err.code : 'INTERNAL_ERROR', err instanceof OperationError ? err.diagnostic : undefined);
       }
     },

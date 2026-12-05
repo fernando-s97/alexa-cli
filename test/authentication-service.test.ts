@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AuthenticationService, RegistrationAuthority, type BrowserLogin, type LoginStatus } from '../src/application/authentication/service';
+import { AuthenticationService, LoginUnavailableError, RegistrationAuthority, type BrowserLogin, type LoginStatus } from '../src/application/authentication/service';
 import type { Configuration, ConfigurationRepository, ConfigurationSnapshot } from '../src/application/configuration/contract';
 import type { RegistrationRecord } from '../src/application/credentials/registration';
 import type { CredentialStore } from '../src/application/credentials/store';
+import { safeRecovery } from '../src/security/output-boundary';
 import { OperationError, type ErrorCode } from '../src/shared/errors';
-import type { CredentialDiagnostic, LoginDiagnostic } from '../src/shared/diagnostics';
+import type { CredentialDiagnostic } from '../src/shared/diagnostics';
 
 const config: Configuration = {
   schemaVersion: 1, amazon: { region: 'amazon.com.br', language: 'pt-BR' },
@@ -32,7 +33,7 @@ function fixture(initial: RegistrationRecord | undefined = old) {
   let verifyPause: Promise<void> | undefined;
   let verifyFailure: { code: ErrorCode; afterWrite: boolean } | undefined;
   let readbackFailure: 'timeout' | 'invalid' | 'missing' | undefined;
-  let failCleanup = false;
+  let failCleanup = false, failReadiness = false, begins = 0;
   let initialReadFailure: 'timeout' | 'invalid' | undefined;
   const firstCallback = deferred<unknown>();
   let registration = firstCallback;
@@ -73,9 +74,12 @@ function fixture(initial: RegistrationRecord | undefined = old) {
     },
   };
   const browser: BrowserLogin = {
-    async begin() {
+    begin() {
+      begins++;
       const callback = registration;
-      return { url: 'http://127.0.0.1:8080/', registration: callback.promise,
+      const ready = failReadiness ? Promise.reject(new OperationError('SYNTHETIC-PRIVATE-PROXY', 'UPSTREAM_ERROR'))
+        : Promise.resolve('http://127.0.0.1:8080/');
+      return { ready, registration: callback.promise,
         async close() { closes++; if (failCleanup) throw new Error('SYNTHETIC-PRIVATE-CLEANUP'); } };
     },
   };
@@ -97,6 +101,8 @@ function fixture(initial: RegistrationRecord | undefined = old) {
     setInitialReadFailure: (value: typeof initialReadFailure) => { initialReadFailure = value; },
     setReadbackFailure: (value: typeof readbackFailure) => { readbackFailure = value; },
     failCleanup: () => { failCleanup = true; },
+    failReadiness: () => { failReadiness = true; },
+    begins: () => begins,
     removeConfig: () => { current = undefined; },
     expireQuickly: () => { current = { configuration: { ...config, authentication: { timeoutSeconds: 0.01 } }, revision: 'r1' }; },
     callback: (value: unknown) => registration.resolve(value),
@@ -360,25 +366,27 @@ void test('proxy cleanup failure preserves the original write uncertainty and a 
   assert.equal(result.diagnostic?.reason, 'readback_unavailable');
   assert.equal(result.cleanupDiagnostic?.reason, 'cleanup_failed');
   assert.equal(result.cleanupDiagnostic?.attemptId, attempt.id);
-  // Reconciling the write comes first; status reads still work in this process.
-  assert.deepEqual(result.recovery, { operation: 'get_auth_status', retrySafe: false });
+  assert.equal(result.cleanupDiagnostic?.writeDisposition, 'acknowledged');
+  // Reconciling the write comes first; status reads still work in this process, but login needs a restart.
+  const reconcileFirst = { operation: 'get_auth_status', retrySafe: false, restartBeforeLogin: true };
+  assert.deepEqual(result.recovery, reconcileFirst);
   assert.equal(f.counts().writes, 1);
   assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC|csrf/);
-  // A later login is refused for the cleanup alone: its diagnostic carries no write of its own.
+  // A later login is refused before it starts. It names the earlier attempt's cleanup, which keeps that write.
   const refused = await refusedLogin(f.service);
-  assert.equal(refused.diagnostic?.attemptId, attempt.id);
-  assert.equal(refused.diagnostic?.reason, 'cleanup_failed');
-  assert.equal(refused.diagnostic?.writeDisposition, undefined);
-  assert.equal(refused.diagnostic?.writeDiagnostic, undefined);
+  assert.deepEqual(refused.cleanupDiagnostic, result.cleanupDiagnostic);
+  assert.deepEqual(safeRecovery(refused.code, undefined, refused.cleanupDiagnostic), reconcileFirst);
   assert.equal(f.counts().writes, 1);
+  assert.equal(f.begins(), 1);
 });
 
-async function refusedLogin(service: AuthenticationService): Promise<{ code: ErrorCode; diagnostic?: LoginDiagnostic }> {
+async function refusedLogin(service: AuthenticationService): Promise<LoginUnavailableError> {
   const refused: unknown = await service.start().then(() => assert.fail('another login started'), (error: unknown) => error);
-  assert.ok(refused instanceof OperationError);
-  const diagnostic = refused.diagnostic?.component === 'authentication' ? refused.diagnostic : undefined;
-  assert.ok(diagnostic, 'the refusal must name the failed cleanup');
-  return { code: refused.code, diagnostic };
+  assert.ok(refused instanceof LoginUnavailableError);
+  assert.equal(refused.code, 'LOGIN_UNAVAILABLE');
+  // The refused request has no stage or attempt of its own.
+  assert.equal(refused.diagnostic, undefined);
+  return refused;
 }
 
 void test('a failed proxy cleanup asks for a restart before another login, which this process refuses', async () => {
@@ -393,13 +401,48 @@ void test('a failed proxy cleanup asks for a restart before another login, which
   assert.equal(result.diagnostic?.reason, 'candidate_invalid');
   assert.equal(result.cleanupDiagnostic?.reason, 'cleanup_failed');
   // Nothing was written, so login is safe to repeat once the process restarts.
-  assert.deepEqual(result.recovery, { operation: 'restart', retrySafe: true });
+  const restartFirst = { operation: 'restart', retrySafe: true, restartBeforeLogin: true };
+  assert.deepEqual(result.recovery, restartFirst);
   const refused = await refusedLogin(f.service);
-  assert.equal(refused.code, 'UPSTREAM_ERROR');
-  assert.equal(refused.diagnostic?.attemptId, attempt.id);
-  assert.equal(refused.diagnostic?.stage, 'cleanup');
-  assert.equal(refused.diagnostic?.reason, 'cleanup_failed');
+  assert.equal(refused.cleanupDiagnostic.attemptId, attempt.id);
+  assert.equal(refused.cleanupDiagnostic.stage, 'cleanup');
+  assert.equal(refused.cleanupDiagnostic.reason, 'cleanup_failed');
+  assert.equal(refused.cleanupDiagnostic.writeDisposition, undefined);
+  assert.deepEqual(safeRecovery(refused.code, undefined, refused.cleanupDiagnostic), restartFirst);
   // No second browser was opened and nothing was written.
   assert.deepEqual(f.counts(), { reads: 1, writes: 0, verifies: 0, closes: 1 });
-  assert.doesNotMatch(JSON.stringify([result, refused]), /SYNTHETIC/);
+  assert.equal(f.begins(), 1);
+  assert.doesNotMatch(JSON.stringify([result, refused, refused.cleanupDiagnostic]), /SYNTHETIC/);
+});
+
+void test('the service closes an attempt that fails before readiness and keeps both outcomes', async () => {
+  for (const cleanup of ['confirmed', 'failed'] as const) {
+    const f = fixture();
+    f.setValue(undefined);
+    f.failReadiness();
+    if (cleanup === 'failed') f.failCleanup();
+    const result = await f.service.start();
+    assert.equal(result.state, 'failed');
+    assert.equal(result.url, undefined);
+    // The readiness failure stays the error; a failed close is reported beside it.
+    assert.equal(result.error, 'UPSTREAM_ERROR');
+    assert.equal(result.diagnostic?.stage, 'browser');
+    assert.equal(result.diagnostic?.reason, 'operation_failed');
+    assert.deepEqual(f.counts(), { reads: 1, writes: 0, verifies: 0, closes: 1 });
+    assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC/);
+    if (cleanup === 'confirmed') {
+      assert.equal(result.cleanupDiagnostic, undefined);
+      assert.equal(result.recovery, undefined);
+      // Nothing is left open, so the next login starts.
+      assert.equal((await f.service.start()).state, 'failed');
+      assert.equal(f.begins(), 2);
+      continue;
+    }
+    assert.equal(result.cleanupDiagnostic?.attemptId, result.id);
+    assert.equal(result.cleanupDiagnostic?.reason, 'cleanup_failed');
+    assert.deepEqual(result.recovery, { operation: 'restart', retrySafe: true, restartBeforeLogin: true });
+    const refused = await refusedLogin(f.service);
+    assert.deepEqual(refused.cleanupDiagnostic, result.cleanupDiagnostic);
+    assert.equal(f.begins(), 1);
+  }
 });

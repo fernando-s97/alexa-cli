@@ -7,6 +7,8 @@ import type { AlexaCookieApi } from './types';
 
 const PROXY_BIND = '127.0.0.1';
 const failed = () => new OperationError('Alexa browser login failed', 'UPSTREAM_ERROR');
+// The pinned upstream reports this before any announcement when its proxy cannot listen; it then holds no proxy.
+const PROXY_NOT_STARTED = /^Proxy(?: Server)? could not be initialized\b/;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -43,15 +45,16 @@ export class AlexaBrowserLogin implements BrowserLogin {
     return 'alexa-cli';
   }
 
-  async begin(configuration: Configuration, signal: AbortSignal, deviceName?: string): Promise<BrowserAttempt> {
+  begin(configuration: Configuration, signal: AbortSignal, deviceName?: string): BrowserAttempt {
     signal.throwIfAborted();
     if (this.active) throw new OperationError('Login is already in progress', 'LOGIN_IN_PROGRESS');
     this.active = true;
     const ready = deferred<string>();
     const result = deferred<unknown>();
-    // The result can fail before the service receives the ready attempt.
+    // Either promise can fail before the caller reads it.
+    void ready.promise.catch(() => undefined);
     void result.promise.catch(() => undefined);
-    let announced = false, settled = false, closed = false;
+    let announced = false, settled = false, closed = false, nothingToStop = false;
     let closing: Promise<void> | undefined;
 
     const fail = (error: unknown) => {
@@ -66,8 +69,9 @@ export class AlexaBrowserLogin implements BrowserLogin {
       closed = true;
       signal.removeEventListener('abort', abort);
       fail(new OperationError('Login attempt closed', 'LOGIN_CANCELLED'));
-      closing = stopProxy(this.cookie).then(() => { this.active = false; });
-      // A failed cleanup retains exclusive ownership; never start another proxy.
+      // Without a proxy the pinned upstream would never confirm a stop, so there is nothing to wait for.
+      closing = (nothingToStop ? Promise.resolve() : stopProxy(this.cookie)).then(() => { this.active = false; });
+      // An unconfirmed stop retains exclusive ownership; never start another proxy.
       return closing;
     };
     signal.addEventListener('abort', abort, { once: true });
@@ -93,6 +97,7 @@ export class AlexaBrowserLogin implements BrowserLogin {
           } catch { fail(failed()); }
           return;
         }
+        if (error && !announced && PROXY_NOT_STARTED.test(error.message)) nothingToStop = true;
         if (error || !announced) { fail(failed()); return; }
         // Success may still carry no usable registration: without an authorization code the pinned upstream
         // reports its login cookie string. The service classifies the value without exposing it.
@@ -100,13 +105,6 @@ export class AlexaBrowserLogin implements BrowserLogin {
         result.resolve(value);
       });
     } catch { fail(failed()); }
-    try {
-      const url = await ready.promise;
-      signal.throwIfAborted();
-      return { url, registration: result.promise, close };
-    } catch (error) {
-      await close();
-      throw error;
-    }
+    return { ready: ready.promise, registration: result.promise, close };
   }
 }
