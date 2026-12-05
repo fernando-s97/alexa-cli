@@ -16,6 +16,7 @@ type Mode = 'reader-timeout' | 'reader-exit' | 'writer-uncertain';
 function setup(mode: Mode) {
   const f = provisionFixture(false, false);
   const count = f.storage + '.writes';
+  const readCount = f.storage + '.reads';
   const writer = [
     "const fs=require('node:fs');",
     "fs.writeFileSync(process.argv[1],fs.readFileSync(0),{mode:0o600});",
@@ -24,6 +25,7 @@ function setup(mode: Mode) {
   ].join('');
   const reader = [
     "const fs=require('node:fs');",
+    "fs.appendFileSync(process.argv[3],'1');",
     "if(fs.existsSync(process.argv[1])){",
     mode === 'reader-timeout' ? "process.stderr.write(process.argv[2]);setInterval(()=>{},1000);" :
       mode === 'reader-exit' ? "process.stderr.write(process.argv[2]);process.exitCode=9;" :
@@ -31,14 +33,15 @@ function setup(mode: Mode) {
     "}",
   ].join('');
   f.configuration.credentialStore = {
-    read: { command: process.execPath, args: ['-e', reader, f.storage, privateOutput], inheritEnv: [] },
+    read: { command: process.execPath, args: ['-e', reader, f.storage, privateOutput, readCount], inheritEnv: [] },
     write: { command: process.execPath, args: ['-e', writer, f.storage, count, privateOutput], inheritEnv: [] },
   };
   fs.writeFileSync(f.location, JSON.stringify(f.configuration), { mode: 0o600 });
   const env = { ...process.env, ALEXA_DIAGNOSTICS: 'debug', ALEXA_DIAGNOSTICS_FORMAT: 'json', ALEXA_PERMISSIONS: 'auth:login,devices:read' };
   const cli = (args: string[]) => spawnSync(process.execPath, ['-r', preload, entry, '--config', f.location, ...args],
     { cwd: executionCwd, env, encoding: 'utf8', timeout: 50000 });
-  return { ...f, env, cli, writes: () => fs.readFileSync(count, 'utf8').length };
+  return { ...f, env, cli, writes: () => fs.readFileSync(count, 'utf8').length,
+    reads: () => fs.existsSync(readCount) ? fs.readFileSync(readCount, 'utf8').length : 0 };
 }
 function safe(value: string) {
   for (const secret of [privateOutput, COOKIE_SENTINEL, REFRESH_SENTINEL]) assert.equal(value.includes(secret), false);
@@ -123,6 +126,21 @@ void test('real stdio MCP: committed write, failing reader, independent read-onl
     assert.equal(cli.status, 0, cli.stderr);
     assert.equal(JSON.parse(cli.stdout).credentials, 'unavailable');
     assert.equal(f.writes(), 1);
-    safe(JSON.stringify([started, result]) + cli.stdout + cli.stderr + stderr);
+    // The local operator removes the commands from the private file. Status without the attempt ID still
+    // reports the uncertain write, and no reader runs.
+    const settingsOnly = { schemaVersion: f.configuration.schemaVersion, amazon: f.configuration.amazon,
+      authentication: f.configuration.authentication };
+    fs.writeFileSync(f.location, JSON.stringify(settingsOnly), { mode: 0o600 });
+    const reads = f.reads();
+    const global = await client.callTool({ name: 'get_auth_status' });
+    const kept = (global.structuredContent as { result?: { configuration?: string; attempt?: typeof result } } | undefined)?.result;
+    assert.equal(kept?.configuration, 'credential_commands_required');
+    assert.deepEqual(kept?.attempt, result);
+    const unprovisioned = f.cli(['auth', 'status']);
+    assert.equal(unprovisioned.status, 0, unprovisioned.stderr);
+    assert.equal(JSON.parse(unprovisioned.stdout).configuration, 'credential_commands_required');
+    assert.equal(f.reads(), reads);
+    assert.equal(f.writes(), 1);
+    safe(JSON.stringify([started, result, global]) + cli.stdout + cli.stderr + unprovisioned.stdout + unprovisioned.stderr + stderr);
   } finally { await client.close(); f.cleanup(); }
 });

@@ -334,3 +334,76 @@ void test('MCP answers arguments outside the strict schemas with the shared JSON
     assert.deepEqual(harness.fake.calls, []);
   } finally { await close(); }
 });
+
+/** What the local operator does by editing the private file; tool inputs cannot remove the commands. */
+async function removeCredentialCommands(repo: ConfigurationRepository): Promise<void> {
+  const current = await repo.read();
+  assert.ok(current?.configuration.credentialStore);
+  await repo.replace(current.revision, settings);
+}
+type GlobalStatus = { configuration: string; credentials: string; attempt?: Record<string, unknown> };
+
+void test('MCP status without an attempt ID keeps an active login attempt after the credential commands are removed', async () => {
+  const f = fixture(), harness = createHarness({ env: {} });
+  await f.repo.create(configuration);
+  const { client, close } = await connect(harness, f.options);
+  try {
+    const pending = jsonOf(await client.callTool({ name: 'login' }));
+    assert.equal(pending.state, 'pending');
+    await removeCredentialCommands(f.repo);
+    const reads = f.counts().reads;
+    const global = jsonOf(await client.callTool({ name: 'get_auth_status' })) as GlobalStatus;
+    assert.equal(global.configuration, 'credential_commands_required');
+    assert.equal(global.credentials, 'unknown');
+    assert.equal(global.attempt?.id, pending.id);
+    assert.equal(global.attempt?.state, 'pending');
+    const byId = jsonOf(await client.callTool({ name: 'get_auth_status', arguments: { attemptId: pending.id } }));
+    assert.deepEqual(byId, global.attempt);
+    assert.equal(f.counts().reads, reads);
+    assert.equal((await client.callTool({ name: 'cancel_login', arguments: { attemptId: pending.id } })).isError, undefined);
+    assert.equal(f.counts().writes, 0);
+  } finally { await close(); }
+});
+
+void test('MCP status without an attempt ID keeps a failed uncertain write after the credential commands are removed', async () => {
+  const f = fixture(), harness = createHarness({ env: {} });
+  await f.repo.create(configuration);
+  const store = f.options.store();
+  let written = false, readCalls = 0;
+  const uncertain: CredentialStore = {
+    async read(signal) {
+      readCalls++;
+      if (written) throw new OperationError('SYNTHETIC-PRIVATE-DETAIL', 'CREDENTIAL_STORE_UNAVAILABLE');
+      return store.read(signal);
+    },
+    async write(value, signal) {
+      await store.write(value, signal);
+      written = true;
+      return { state: 'uncertain' };
+    },
+  };
+  const { client, close } = await connect(harness, { ...f.options, store: () => uncertain });
+  try {
+    const pending = jsonOf(await client.callTool({ name: 'login' }));
+    f.complete();
+    let failed: Record<string, unknown> = {};
+    const end = Date.now() + 3000;
+    while (failed.state !== 'failed') {
+      if (Date.now() >= end) assert.fail('login attempt did not fail');
+      await new Promise(resolve => setTimeout(resolve, 5));
+      failed = jsonOf(await client.callTool({ name: 'get_auth_status', arguments: { attemptId: pending.id } }));
+    }
+    assert.equal(failed.error, 'WRITE_UNCERTAIN');
+    assert.equal(failed.writeDisposition, 'uncertain');
+    assert.equal((failed.diagnostic as { stage?: string } | undefined)?.stage, 'post_write_readback');
+    await removeCredentialCommands(f.repo);
+    const reads = readCalls;
+    const global = jsonOf(await client.callTool({ name: 'get_auth_status' })) as GlobalStatus;
+    assert.equal(global.configuration, 'credential_commands_required');
+    assert.deepEqual(global.attempt, failed);
+    assert.deepEqual(jsonOf(await client.callTool({ name: 'get_auth_status', arguments: { attemptId: pending.id } })), failed);
+    assert.equal(readCalls, reads);
+    assert.equal(f.counts().writes, 1);
+    assert.doesNotMatch(JSON.stringify(global), new RegExp(`SYNTHETIC-PRIVATE-DETAIL|${REFRESH_SENTINEL}`));
+  } finally { await close(); }
+});

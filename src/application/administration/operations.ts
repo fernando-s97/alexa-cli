@@ -120,10 +120,13 @@ export function createAdministrativeExecutor({ config, authority, authentication
             if (snapshot) {
               configuration = snapshot.configuration.credentialStore ? 'ready' : 'credential_commands_required';
               try {
-                if (!snapshot.configuration.credentialStore) return success({ configuration, credentials, session });
-                const stored = await authority.store(snapshot.configuration).read();
-                credentials = stored.state;
-                if (stored.state === 'present') session = sessionStatus({ snapshot, registration: stored.registration });
+                // Without provisioned commands no reader runs, but the login attempt is still reported below,
+                // so a client without its ID still sees an uncertain write before it logs in again.
+                if (snapshot.configuration.credentialStore) {
+                  const stored = await authority.store(snapshot.configuration).read();
+                  credentials = stored.state;
+                  if (stored.state === 'present') session = sessionStatus({ snapshot, registration: stored.registration });
+                }
               } catch (err) {
                 if (!(err instanceof OperationError)) throw err;
                 diagnostic = err.diagnostic;
