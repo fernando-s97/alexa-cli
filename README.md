@@ -32,41 +32,35 @@ The build does not add an `alexa-cli` command to your PATH, so the examples in t
 
 ### 2. Configure Alexa and credential storage
 
-Choose a compatible external credential store and provision absolute native executables for its read and write operations. The application does not implement a provider-specific backend, execute a shell, or store credential registration locally.
-
-Example nonsecret configuration (replace both paths with actual executables on your OS):
+Create a settings file with the nonsecret Amazon and browser-login options:
 
 ```json
 {
   "schemaVersion": 1,
   "amazon": { "region": "amazon.com.br", "language": "pt-BR" },
-  "authentication": { "timeoutSeconds": 300 },
-  "credentialStore": {
-    "read": { "command": "/absolute/path/to/read", "args": [], "inheritEnv": [] },
-    "write": { "command": "/absolute/path/to/write", "args": [], "inheritEnv": [] }
-  }
+  "authentication": { "timeoutSeconds": 300 }
 }
 ```
 
-Reader: exit 0 and emit registration JSON on stdout, or whitespace only for a missing record. Writer: receive registration JSON on stdin and acknowledge with exit 0. The application verifies a write by reading it back and authenticating. Arguments are literal nonsecret strings; explicitly allow only necessary environment variable names. Never place registration or backend tokens in configuration, arguments, tool results or logs. Backend authentication remains the consumer's responsibility. See the [credential command contract](docs/troubleshooting.md#credential-command-contract).
+Then create the private application configuration. Setup never overwrites an existing file.
 
-Use the platform default configuration path, or explicitly select the same absolute path through `--config` or `ALEXA_CONFIG_PATH` for both adapters. Use a private directory and restrictive file permissions; unsafe files, links and ACLs are rejected. Setup never overwrites existing configuration.
-
-POSIX example (input.json contains the complete nonsecret document):
 ```sh
-node bin/alexa-cli.js config validate < input.json
-ALEXA_PERMISSIONS=config:write node bin/alexa-cli.js setup < input.json
-node bin/alexa-cli.js config status
+node bin/alexa-cli.js config validate < settings.json
+ALEXA_PERMISSIONS=config:write node bin/alexa-cli.js setup < settings.json
 ```
 
-PowerShell example:
-```powershell
-Get-Content -Raw input.json | node bin/alexa-cli.js config validate
-$env:ALEXA_PERMISSIONS = 'config:write'
-Get-Content -Raw input.json | node bin/alexa-cli.js setup
-Remove-Item Env:ALEXA_PERMISSIONS
-node bin/alexa-cli.js config status
+On PowerShell, pipe `Get-Content -Raw settings.json` into the commands, setting `$env:ALEXA_PERMISSIONS = 'config:write'` only for setup. Both adapters use the same platform default file, or the same absolute path selected with `--config` or `ALEXA_CONFIG_PATH`. See [default paths](docs/wp1-configuration-credentials.md).
+
+Choose a compatible external credential store. With the CLI and MCP stopped, edit the private `config.json` directly and add this top-level member, replacing both paths with trusted native executables:
+
+```json
+"credentialStore": {
+  "read": { "command": "/absolute/path/to/read", "args": [], "inheritEnv": [] },
+  "write": { "command": "/absolute/path/to/write", "args": [], "inheritEnv": [] }
+}
 ```
+
+The CLI and MCP settings operations do not accept this member. Keep native file permissions private; unsafe files, links, and ACLs are rejected. The reader returns registration JSON or an empty successful response for a missing record. The writer receives registration JSON on stdin, and the application verifies readback and authentication. Never place tokens or registration values in settings, arguments, or logs. See the [credential command contract](docs/troubleshooting.md#credential-command-contract).
 
 ### 3. Sign in and list your devices
 
@@ -143,9 +137,9 @@ Ordinary operations do not start browser login or refresh credentials implicitly
 
 The default permits only configuration inspection/validation and authentication status. All Alexa operations, login, cancellation and configuration mutation require explicit launch grants. Set `ALEXA_PERMISSIONS` to exact comma-separated permissions from the command reference; no wildcard, unknown names, duplicates or whitespace. Malformed grants deny all operations. The grant is fixed at launch, cannot be modified by tool calls and applies equally to CLI and MCP.
 
-`config:write` must be the sole requested permission; this configuration-only launch permits configuration read/write but no authentication status, credential command or Alexa operation. Only use it from a trusted operator-controlled process: configuration contains executable paths and arguments, and a malicious configuration may execute code when a later operational process uses it. Never enable it in an untrusted agent host. Device Wi-Fi details (`devices:network-read`) and bulk smart-home deletion (`smart-home:delete-all`) have separate grants. Grant sensitive read, physical actions, routines, messages and deletion only when needed. Host approvals remain independent. Stable tool discovery is not authorization.
+`config:write` must be the sole requested permission; this configuration-only launch permits configuration read/write but no authentication status, credential command or Alexa operation. Only use it from a trusted operator-controlled process: configuration mode changes editable settings only; it cannot change locally provisioned command paths, arguments, or environment names. Never enable it in an untrusted agent host. Device Wi-Fi details (`devices:network-read`) and bulk smart-home deletion (`smart-home:delete-all`) have separate grants. Grant sensitive read, physical actions, routines, messages and deletion only when needed. Host approvals remain independent. Stable tool discovery is not authorization.
 
-To replace the configuration, launch a separate trusted configuration-only invocation with `ALEXA_PERMISSIONS=config:write`. Obtain its current revision from `config status` and pass it to `config update --expected-revision REVISION` with the complete replacement JSON on stdin. Conflicts require reading status again.
+To replace the configuration, launch a separate trusted configuration-only invocation with `ALEXA_PERMISSIONS=config:write`. Obtain its current revision from `config status` and pass it to `config update --expected-revision REVISION` with complete typed settings (without `credentialStore`) on stdin. Conflicts require reading status again. For execution wiring changes or invalid persisted files, stop CLI and MCP and edit the private file locally.
 
 ## Troubleshooting
 

@@ -7,7 +7,7 @@ Baseline: `41a18551d6aef5bc479b25e6ea31ab6c2ff0a4f5`. Issue #26. This records th
 | Boundary | Threat / impact | Proposed control | Verification / status |
 | --- | --- | --- | --- |
 | Local host and agent | Untrusted host or prompt injection invokes powerful tool; user session treated as principal | Explicit operator-controlled launch grants, deny sensitive/mutating operations by default, invocation-time authorization before side effects; discovery is not permission | Prior default allowed every known capability; replaced in this candidate with explicit launch grants. Test denied operations before repository/store/network access. |
-| Configuration | Agent supplies executable path, argv or env names and thereby gains local execution | Separate operator-only configuration mutation from normal agent capability; require trusted launch opt-in, no in-band self-grant; absolute path, no shell, selected environment | Prior setup/configure default was insufficient; candidate separates config-only launch from normal operations. Synthetic arbitrary command and revision tests required. |
+| Configuration | Agent supplies executable path, argv or env names and thereby gains local execution | Setup/validate/configure accept typed settings only; the private file alone provides credential commands; existing launch grants remain in force | Test CLI and MCP input for attempted replacement of executables, argv, and env names; settings update must preserve local wiring. Same-user file or terminal access remains trusted. |
 | Credentials | Provider output, input, stderr or error exposes registration; subprocess stalls or forks | Bounded streams/deadline, safe structured diagnostics, no raw output, no automatic replay, external store authority; document descendants not cancelled | Current bounds exist; PR #29 adds cause taxonomy; broader observability/stream tests pending. |
 | Browser login | Untrusted port, proxy lifecycle abuse, unsolicited login, unknown write effect | Loopback-only, explicit login grant, bounded login time, one owned attempt, readback verification, cleanup failure remains fail-closed | Existing baseline; test unauthorized login, cancellation, callback, cleanup and postwrite reconciliation. |
 | Local filesystem/concurrency | Symlink/ACL attack, stale revision, process crash or concurrent writer | Existing native ACL/permissions and resource reservation; no global lock daemon or unsafe lock breaking | Existing tests; repeat on installed artifact and independent CLI/MCP processes. |
@@ -26,10 +26,10 @@ Candidate defaults permit local configuration inspection and auth status only, n
 
 | Operation | Existing permission | Data / risk | Effect | Retry posture | Proposed default |
 | --- | --- | --- | --- | --- | --- |
-| `setup` | `config:write` | Executable trust / persistent configuration | local mutation; later code execution | no | operator only |
-| `get_config_status` | `config:read` | Local metadata; status may execute configured read command | read/status | read-only status | default; minimize output |
-| `validate_config` | `config:read` | Local metadata; status may execute configured read command | read/status | read-only status | default; minimize output |
-| `configure` | `config:write` | Executable trust / persistent configuration | local mutation; later code execution | no | operator only |
+| `setup` | `config:write` | Persistent application settings; credential wiring stays local | local settings mutation only | no | operator only |
+| `get_config_status` | `config:read` | Local configuration metadata | read/status; no credential command | read-only status | default; minimize output |
+| `validate_config` | `config:read` | Typed settings input | validate only; no credential command | no writes | default; minimize output |
+| `configure` | `config:write` | Persistent application settings; credential wiring stays local | local settings mutation only | no | operator only |
 | `login` | `auth:login` | Authentication and external store | browser and credential write | no | explicit grant |
 | `get_auth_status` | `auth:status` | Local metadata; status may execute configured read command | read/status | read-only status | default; minimize output |
 | `cancel_login` | `auth:cancel` | Authentication state | local attempt cancel; no rollback | no | explicit grant |

@@ -25,6 +25,7 @@ export function boundedJson(value: unknown): string {
 
 const messages: Record<ErrorCode, string> = {
   INVALID_INPUT: 'Invalid operation input', UNKNOWN_OPERATION: 'Unknown operation', FORBIDDEN: 'Operation is not permitted',
+  CREDENTIAL_COMMANDS_REQUIRED: 'Provision credential commands in the private configuration file',
   CREDENTIAL_MISSING: 'Credential registration is missing; login is required', CREDENTIAL_INVALID: 'Credential registration is invalid; check the configured credential reader',
   AUTH_EXPIRED: 'Authentication expired or invalid', CONFIGURATION_REQUIRED: 'Application setup is required',
   CONFIGURATION_CONFLICT: 'Configuration or credentials changed; read status before retrying',
@@ -43,6 +44,7 @@ const recoveries: Partial<Record<ErrorCode, Recovery>> = {
   CONFIGURATION_REQUIRED: { operation: 'setup', retrySafe: true },
   INVALID_CONFIG: { operation: 'get_config_status', retrySafe: true },
   CONFIGURATION_CONFLICT: { operation: 'get_config_status', retrySafe: false },
+  CREDENTIAL_COMMANDS_REQUIRED: { operation: 'get_config_status', retrySafe: false },
   CREDENTIAL_MISSING: { operation: 'login', retrySafe: true },
   CREDENTIAL_INVALID: { operation: 'get_auth_status', retrySafe: false },
   AUTH_EXPIRED: { operation: 'login', retrySafe: false },
