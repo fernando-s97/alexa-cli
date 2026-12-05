@@ -8,6 +8,7 @@ import { OperationError, type ErrorCode } from '../../shared/errors';
 import { defaultPolicy, isKnownPermission, type AuthorizationPolicy, type Permission, type Transport } from '../../security/authorization';
 import { deviceNameInput } from '../authentication/device-name';
 import { COMMANDS } from '../operations/catalog';
+import { safeFailureMessage } from '../../security/output-boundary';
 
 type AdminName = 'setup' | 'get_config_status' | 'validate_config' | 'configure' | 'login' | 'get_auth_status' | 'cancel_login';
 export type AdminSpec = {
@@ -55,8 +56,6 @@ const safeMessages: Partial<Record<ErrorCode, string>> = {
   CONFIGURATION_CONFLICT: 'Configuration or credentials changed; read status before retrying',
   CONFIGURATION_UNAVAILABLE: 'Configuration storage is unavailable or unsafe',
   CREDENTIAL_MISSING: 'Credential registration is missing; login is required',
-  CREDENTIAL_INVALID: 'Credential registration is invalid',
-  CREDENTIAL_STORE_UNAVAILABLE: 'Credential storage is unavailable',
   WRITE_UNCERTAIN: 'Credential write could not be verified',
   AUTH_EXPIRED: 'Authentication expired or invalid',
   LOGIN_IN_PROGRESS: 'Login is already in progress',
@@ -66,8 +65,8 @@ const safeMessages: Partial<Record<ErrorCode, string>> = {
 };
 export function administrativeFailure(code: ErrorCode, diagnostic?: Diagnostic, cleanupDiagnostic?: LoginDiagnostic): ExecutionResult {
   const kind = code === 'FORBIDDEN' ? 'forbidden' :
-    ['CREDENTIAL_MISSING', 'CREDENTIAL_INVALID', 'AUTH_EXPIRED'].includes(code) ? 'authentication' : 'operation';
-  return { ok: false, kind, code, message: code === 'FORBIDDEN' ? 'Operation is not permitted' : safeMessages[code] ?? 'Operation failed', ...(diagnostic ? { diagnostic } : {}), ...(cleanupDiagnostic ? { cleanupDiagnostic } : {}) };
+    ['CREDENTIAL_MISSING', 'AUTH_EXPIRED'].includes(code) ? 'authentication' : 'operation';
+  return { ok: false, kind, code, message: safeMessages[code] ?? safeFailureMessage(code, undefined), ...(diagnostic ? { diagnostic } : {}), ...(cleanupDiagnostic ? { cleanupDiagnostic } : {}) };
 }
 const success = (value: unknown): ExecutionResult => ({ ok: true, json: JSON.stringify(output.parse(value)) });
 

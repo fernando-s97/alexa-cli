@@ -296,8 +296,9 @@ void test('help and usage do not require a credential or call Amazon', async () 
   assert.deepEqual(missing.fake.calls, []);
 
   const invalid = createHarness({ registration: 'invalid' });
-  assert.equal(await run(['getDevices'], invalid.deps), EXIT_AUTH);
-  assert.match(invalid.stderr.text(), /Credential registration is invalid/);
+  assert.equal(await run(['getDevices'], invalid.deps), EXIT_ERROR);
+  assert.match(invalid.stderr.text(), /Credential registration is invalid; check the configured credential reader/);
+  assert.deepEqual(JSON.parse(invalid.stderr.text()).error.recovery, { operation: 'get_auth_status', retrySafe: false });
   assert.equal(invalid.stderr.text().includes(REFRESH_SENTINEL), false);
   assert.equal(invalid.stdout.text(), '');
 });

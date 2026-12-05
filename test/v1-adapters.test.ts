@@ -109,6 +109,30 @@ void test('V1 MCP discovery has no configuration or network effects and denies b
   } finally { await connection.close(); }
 });
 
+void test('MCP does not offer login recovery for unreadable or malformed stored credentials', async () => {
+  for (const code of ['CREDENTIAL_STORE_UNAVAILABLE', 'CREDENTIAL_INVALID'] as const) {
+    const f = fixture();
+    await f.seed();
+    const store = f.options.store();
+    const harness = createHarness();
+    const connection = await connect(harness, { ...f.options, store: () => ({
+      write: value => store.write(value),
+      async read() { throw new OperationError('SYNTHETIC-PRIVATE-DETAIL', code); },
+    }) });
+    try {
+      const result = await connection.client.callTool({ name: 'getDevices' });
+      assert.equal(result.isError, true);
+      assert.equal(result.structuredContent, undefined);
+      assert.deepEqual((jsonOf(result).error as { code: string; recovery: unknown }).recovery,
+        { operation: 'get_auth_status', retrySafe: false });
+      assert.equal((jsonOf(result).error as { code: string }).code, code);
+      assert.doesNotMatch(textOf(result), /SYNTHETIC-PRIVATE-DETAIL/);
+      assert.equal(f.counts().begins, 0);
+      assert.equal(f.counts().writes, 0);
+    } finally { await connection.close(); }
+  }
+});
+
 void test('V1 MCP setup and explicit browser login unlock existing catalog without restart', async () => {
   const f = fixture(), harness = createHarness({ env: {} });
   const { client, close } = await connect(harness, f.options);

@@ -57,9 +57,8 @@ export function createExecutor<S>({ transport, policy = defaultPolicy, sessions,
         }
         const code = err instanceof OperationError ? err.code : active ? 'UPSTREAM_ERROR' : 'INTERNAL_ERROR';
         const diagnostic = err instanceof OperationError && err.diagnostic ? { diagnostic: err.diagnostic } : {};
-        if (code === 'CREDENTIAL_MISSING' || code === 'CREDENTIAL_INVALID') {
-          return { ok: false, kind: 'authentication', code, message: code === 'CREDENTIAL_MISSING'
-            ? 'Credential registration is missing; login is required' : 'Credential registration is invalid; login is required', ...diagnostic };
+        if (code === 'CREDENTIAL_MISSING') {
+          return { ok: false, kind: 'authentication', code, message: safeFailureMessage(code, err), ...diagnostic };
         }
         return { ok: false, kind: 'operation', code, message: safeFailureMessage(code, err), ...diagnostic };
       } finally {

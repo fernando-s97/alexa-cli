@@ -7,24 +7,27 @@ Start with node --version and alexa-cli --version. Use the exact .nvmrc referenc
 | FORBIDDEN | Check the exact launch grants and host approvals; do not grant config:write to an agent. Restart the process with only the needed capability. |
 | CONFIGURATION_REQUIRED / INVALID_CONFIG | Verify the selected file and native permissions in a trusted terminal. Use config validate and operator-only setup/update. |
 | CREDENTIAL_MISSING / AUTH_EXPIRED | Confirm the trusted backend and perform explicit login if authorized. Never send registration to support. |
-| CREDENTIAL_INVALID / CREDENTIAL_STORE_UNAVAILABLE | Inspect read-only auth status and the sanitized credential diagnostic; correct the external reader without printing its data. |
+| CREDENTIAL_INVALID | The stored record could not be used. Inspect the sanitized diagnostic without printing the registration. |
+| CREDENTIAL_STORE_UNAVAILABLE | Authentication could not be checked. Inspect read-only auth status and the diagnostic stage and reason. Correct the configured reader rather than signing in again. |
 | WRITE_UNCERTAIN | Stop automatic retries. Inspect the stage, reason, cause, write disposition and IDs. Use read-only auth status and verify the external store independently. A matching verified readback can establish readiness; an acknowledgement alone cannot. |
 | TIMEOUT | Determine the stage and deadline. A timed-out mutation may have succeeded; do not repeat it unless its effect is known. |
 | CONFIGURATION_CONFLICT | Read the latest revision and assess whether the operation is safe to retry. Never assume remote rollback. |
 
-## First login with an empty credential store
+## Credential command contract
 
-Alexa CLI delegates credential storage to the read and write commands configured in `config.json`. It does not choose a credential provider or manage how or where the provider stores the registration.
+Alexa CLI runs the read and write commands from `config.json`. It does not choose the provider or specify where or how it saves the registration. Each configured store holds one registration. A successful login replaces it rather than adding another account.
 
-If login stops at `baseline_read` with `CREDENTIAL_STORE_UNAVAILABLE`, Alexa CLI did not start the browser login. On a new profile, check how the configured reader reports a missing registration. Alexa CLI cannot distinguish a missing registration from a provider failure if both are reported with a nonzero exit code.
+| What the read command knows | What it returns | What Alexa CLI does |
+| --- | --- | --- |
+| No registration exists | Exit 0, empty or whitespace-only stdout | Starts explicit login normally. An ordinary operation reports that sign-in is needed. |
+| A registration was read | Exit 0, registration JSON on stdout | Validates the record. |
+| Reading failed, or the command cannot tell whether the record exists | Nonzero exit status | Reports a store error. If this is the initial read during login, it does not open a browser. |
 
-- If the provider confirms the registration does not exist, the reader exits 0 with empty stdout.
-- If a registration exists and was read successfully, the reader exits 0 with the registration JSON on stdout. Do not print or log the registration elsewhere.
-- If the provider cannot read the registration or determine whether it exists, the reader exits nonzero. Do not convert these errors into an empty result.
+If login reports `CREDENTIAL_STORE_UNAVAILABLE` at `baseline_read`, inspect the safe diagnostic reason, such as a nonzero exit, timeout, or failure to start the command. Correct the command or its environment before trying again. Do not convert permission, decryption, or other provider errors into empty output; that would report an access failure as a missing registration.
 
-Run `alexa-cli auth status` before the first login. For a valid configuration with no registration, expect `configuration: ready` and `credentials: missing`. The status does not expose the registration.
+`alexa-cli auth status` is a read-only diagnostic, not a prerequisite for first login. An accessible empty store reports `configuration: ready` and `credentials: missing`. It does not display the registration.
 
-During login, Alexa CLI sends the registration JSON to the configured writer on stdin. The writer should exit 0 only after storing it. Alexa CLI then reads back and verifies the registration before reporting a successful login.
+The writer receives registration JSON on stdin and returns exit 0 only after saving it. Alexa CLI reads it back and verifies authentication before reporting success. Keep the registration and provider credentials out of configuration, arguments, tool results, and logs.
 
 ## Local diagnostic capture
 

@@ -4,22 +4,33 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/fernando-s97/alexa-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/fernando-s97/alexa-cli)
 
-Independent, unofficial local-first application for Amazon Alexa. This project is not affiliated with, endorsed by, or supported by Amazon. It uses unofficial endpoints and browser authentication, which may change or stop working; review applicable service terms and only use accounts and devices you are authorized to control. The pre-V1 source is publicly available under [Apache-2.0](LICENSE). No marketplace submission or public package is available. The npm registry name `alexa-cli` belongs to an unrelated project. CLI and MCP stdio share configuration, authentication, authorization and the operation catalog. No cloud deployment or public proxy is required.
+Control Amazon Alexa from a terminal or an MCP client. Both use the same configuration, sign-in, and command catalog. The application runs locally; it does not need a cloud deployment or public proxy.
 
-## Build from source
+This is an independent, unofficial project. Amazon does not endorse or support it. It uses unofficial interfaces that can change without notice. Review applicable service terms and use only accounts and devices you are authorized to control.
 
-Clone this repository, then open a terminal in the checkout. Use a security-patched Node.js release that meets the minimum in [`.nvmrc`](.nvmrc). CI tests that exact minimum on Linux, macOS, and Windows.
+## Quick start
+
+### 1. Build from source
+
+Use a maintained Node.js version at or above the minimum in [`.nvmrc`](.nvmrc). CI tests that minimum on Linux, macOS, and Windows. No public package or marketplace listing is available. The npm package called `alexa-cli` belongs to an unrelated project.
+
+```sh
+git clone https://github.com/fernando-s97/alexa-cli.git
+cd alexa-cli
+```
 
 ```sh
 npm ci
 npm run build
 ```
 
-Verify the build with `node bin/alexa-cli.js --help`. To run the test suite, use `npm test`.
+```sh
+node bin/alexa-cli.js --help
+```
 
-Use an absolute Node executable and absolute path to `bin/alexa-cli.js` for consumers. Examples below abbreviate the entry point as `alexa-cli`.
+Below, `alexa-cli` means `node bin/alexa-cli.js` from this checkout, or an equivalent local launcher. Use absolute executable and entry-point paths when configuring a client.
 
-## Configuration and external credential store
+### 2. Configure Alexa and credential storage
 
 Choose a compatible external credential store and provision absolute native executables for its read and write operations. The application does not implement a provider-specific backend, execute a shell, or store credential registration locally.
 
@@ -37,7 +48,7 @@ Example nonsecret configuration (replace both paths with actual executables on y
 }
 ```
 
-Reader: exit 0 and emit registration JSON on stdout, or whitespace only for a missing record. Writer: receive registration JSON on stdin and acknowledge with exit 0. The application verifies a write by reading it back and authenticating. Arguments are literal nonsecret strings; explicitly allow only necessary environment variable names. Never place registration or backend tokens in configuration, arguments, tool results or logs. Backend authentication remains the consumer's responsibility.
+Reader: exit 0 and emit registration JSON on stdout, or whitespace only for a missing record. Writer: receive registration JSON on stdin and acknowledge with exit 0. The application verifies a write by reading it back and authenticating. Arguments are literal nonsecret strings; explicitly allow only necessary environment variable names. Never place registration or backend tokens in configuration, arguments, tool results or logs. Backend authentication remains the consumer's responsibility. See the [credential command contract](docs/troubleshooting.md#credential-command-contract).
 
 Use the platform default configuration path, or explicitly select the same absolute path through `--config` or `ALEXA_CONFIG_PATH` for both adapters. Use a private directory and restrictive file permissions; unsafe files, links and ACLs are rejected. Setup never overwrites existing configuration.
 
@@ -57,17 +68,36 @@ Remove-Item Env:ALEXA_PERMISSIONS
 alexa-cli config status
 ```
 
-To replace the configuration, launch a separate trusted configuration-only invocation with `ALEXA_PERMISSIONS=config:write`. Obtain its current revision from `config status` and pass it to `config update --expected-revision REVISION` with the complete replacement JSON on stdin. Conflicts require reading status again.
+### 3. Sign in and list your devices
 
-## Authentication
+On macOS or Linux:
 
-Run `ALEXA_PERMISSIONS=auth:login alexa-cli login` explicitly (POSIX; on PowerShell set the environment variable for the invocation and remove it afterward). Open the temporary loopback URL printed to stderr in a private browser; Amazon may require human interaction. For a remote consumer, arrange private access to the loopback endpoint outside this application. Never expose it publicly. Login prints only safe state after successful verification and persistence. Cancel with Ctrl-C before a write is dispatched; an uncertain dispatched write is reconciled, not blindly repeated.
+```sh
+ALEXA_PERMISSIONS=auth:login alexa-cli login
+ALEXA_PERMISSIONS=devices:read alexa-cli getDevices
+```
 
-For a new registration, pass `alexa-cli login --device-name "Office Mac"` (with the same login grant), or pass `{"deviceName":"Office Mac"}` to the MCP `login` tool. Names must be nonempty, at most 64 characters and free of control characters. If omitted, the tool sends the machine's short hostname to Amazon, or `alexa-cli` if it cannot use that hostname. Pass an explicit generic label if you do not want to share the hostname. For a remote host, the default is the machine running the process, not the browser. Amazon may format or disambiguate the displayed name; this does not rename existing registrations.
+In PowerShell:
 
-Run `alexa-cli auth status` to inspect state and `ALEXA_PERMISSIONS=devices:read alexa-cli getDevices` for a read-only operation. Missing or expired credentials require explicit login. The runtime consults the external store at operation boundaries; MCP does not require a restart after login or rotation.
+```powershell
+$env:ALEXA_PERMISSIONS = 'auth:login'
+alexa-cli login
+$env:ALEXA_PERMISSIONS = 'devices:read'
+alexa-cli getDevices
+Remove-Item Env:ALEXA_PERMISSIONS
+```
 
-## MCP stdio
+Open the temporary URL printed to stderr in a private browser. Amazon may require you to sign in manually. For a remote consumer, arrange private access to the loopback endpoint outside this application. Never expose it publicly.
+
+The first login needs no existing credential and no separate status check. Each configured store holds one registration. A successful explicit login replaces the previous registration rather than adding another account. CLI and MCP read the registration at operation boundaries, so MCP does not need a restart after login or rotation. No ordering of concurrent login attempts is guaranteed.
+
+If credentials are missing or expired, run `login` explicitly. If the store cannot be read, fix the configured reader rather than signing in again. `alexa-cli auth status` is available for diagnosis; it is not part of the normal login flow.
+
+**Optional:** use `login --device-name "Office Mac"` with the login grant, or pass `{"deviceName":"Office Mac"}` to MCP `login`. The name applies to new registrations only. It must be 1–64 characters with no control characters. Without a label, Alexa CLI uses the short hostname of the machine running the process or falls back to `alexa-cli`. To avoid sharing a hostname, pass a generic label. Amazon controls how the name appears in the account.
+
+Cancel CLI login with Ctrl-C before a write is dispatched. If the result of a dispatched write is unknown, inspect it rather than repeating it.
+
+## Connect an MCP client
 
 Configure the consumer with an absolute executable and entry point, for example:
 
@@ -85,33 +115,46 @@ Configure the consumer with an absolute executable and entry point, for example:
 
 On Windows use JSON-escaped absolute Windows paths. No secret belongs in this configuration. Discovery is stable before setup/authentication. Administrative tools remain discoverable: `setup`, `get_config_status`, `validate_config`, `configure`, `login`, `get_auth_status`, `cancel_login`. Invocation requires the applicable permission. Perform setup/update in a trusted configuration-only process, not in an untrusted agent host. MCP login returns an attempt ID and temporary URL; poll `get_auth_status` with `attemptId`, and cancel with `cancel_login` and the same ID. A normal Alexa operation fails safely before configuration and authentication are ready. Successful MCP calls return structured result; errors return JSON text with a code and recovery information.
 
+## Command reference
+
+| Task | Command |
+| --- | --- |
+| Sign in | `alexa-cli login` |
+| Inspect authentication state | `alexa-cli auth status` |
+| List devices | `alexa-cli getDevices` |
+| Make an Echo speak | `alexa-cli sendSequenceCommand --serialOrName Kitchen --command speak --value hello` |
+| Send a text command to Alexa | `alexa-cli sendSequenceCommand --serialOrName Kitchen --command textCommand --value hello` |
+
+Launch with the applicable [permission](#operator-controlled-permissions). See the full [command and permission reference](docs/commands.md) or command help. Use `str:20` when a value must remain a string instead of a number.
+
+### Output and exit codes
+
+Results use JSON by default. Use `--output-format pretty` for a human-readable display. Help and diagnostics go to stderr, separate from CLI results and MCP protocol messages.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Any other error, including invalid input, configuration errors, or unreadable or invalid stored credentials |
+| 2 | Authentication expired or invalid upstream, or no stored credential |
+
+Ordinary operations do not start browser login or refresh credentials implicitly.
+
 ## Operator-controlled permissions
 
 The default permits only configuration inspection/validation and authentication status. All Alexa operations, login, cancellation and configuration mutation require explicit launch grants. Set `ALEXA_PERMISSIONS` to exact comma-separated permissions from the command reference; no wildcard, unknown names, duplicates or whitespace. Malformed grants deny all operations. The grant is fixed at launch, cannot be modified by tool calls and applies equally to CLI and MCP.
 
 `config:write` must be the sole requested permission; this configuration-only launch permits configuration read/write but no authentication status, credential command or Alexa operation. Only use it from a trusted operator-controlled process: configuration contains executable paths and arguments, and a malicious configuration may execute code when a later operational process uses it. Never enable it in an untrusted agent host. Device Wi-Fi details (`devices:network-read`) and bulk smart-home deletion (`smart-home:delete-all`) have separate grants. Grant sensitive read, physical actions, routines, messages and deletion only when needed. Host approvals remain independent. Stable tool discovery is not authorization.
 
-## Operations and exit codes
+To replace the configuration, launch a separate trusted configuration-only invocation with `ALEXA_PERMISSIONS=config:write`. Obtain its current revision from `config status` and pass it to `config update --expected-revision REVISION` with the complete replacement JSON on stdin. Conflicts require reading status again.
 
-See [the command reference](docs/commands.md) and command help. Examples: `getDevices`, `sendSequenceCommand --serialOrName Kitchen --command speak --value hello`, `sendSequenceCommand --serialOrName Kitchen --command textCommand --value hello`. Use `str:20` when a string must not be coerced to a number. Avoid retrying a dispatched mutation when the outcome is uncertain.
-
-| Exit code | Meaning |
-| --- | --- |
-| 0 | Success |
-| 1 | Any other error, including configuration and invalid input |
-| 2 | Authentication expired or invalid, or credentials missing |
-
-JSON output is default; use `--output-format pretty` when needed. Help and diagnostics go to stderr; secrets are redacted or suppressed. No implicit browser login or credential refresh occurs on ordinary operations.
-
-## Security and acceptance
-
-Keep provider executables and their dependencies trusted. Application-side synchronization protects configuration and credential write reconciliation, not arbitrary external writers. Same-user code and administrators remain trusted. See [ADR 0002](docs/adr/0002-configuration-and-authentication.md), [WP1](docs/wp1-configuration-credentials.md), [WP2](docs/wp2-authentication-sessions.md) and [consumer acceptance](docs/wp5-consumer-acceptance.md). CI uses synthetic fixtures; a real Amazon account, external provider and consumer host require separate acceptance. No release or deployment is implied.
-
-
-## Local diagnostics
+## Troubleshooting
 
 Diagnostics are local-only and disabled by default. Set `ALEXA_DIAGNOSTICS=error|info|debug` in the process launch environment to enable safe structured events. `ALEXA_DIAGNOSTICS_FORMAT=json` (default) emits versioned newline-delimited JSON to stderr; `text` emits readable lines. Invalid levels disable observation; invalid formats use JSON. CLI result stdout and MCP JSON-RPC stdout remain separate. The application never exports telemetry, creates persistent log files, or uses provider logs. Host software may retain stderr; review host settings before sharing it.
 
 Events contain opaque process/request/attempt/diagnostic IDs, canonical operation names, fixed stages, outcomes, bounded elapsed times and allowlisted reason codes. Info/debug include a low-cardinality per-process summary on orderly shutdown. Sink backpressure or failure drops observations rather than interrupting execution. Debug does not disclose more sensitive fields. Never share raw configuration, registration, command output or host logs without reviewing them.
 
 For `WRITE_UNCERTAIN`, inspect the safe login diagnostic's stage, reason and cause (e.g. `post_write_readback`, `readback_unavailable`, `timeout`). Do not repeat a possibly dispatched write blindly. Use a read-only authentication status check and independently verify the external store. The current subprocess timeout is 15 seconds; it is unchanged pending evidence-based review. The diagnostic does not imply the write failed or succeeded. See [troubleshooting and safe support evidence](docs/troubleshooting.md), [privacy](PRIVACY.md) and [security reporting](SECURITY.md).
+
+## Security and acceptance
+
+Keep provider executables and their dependencies trusted. Application-side synchronization protects configuration and credential write reconciliation, not arbitrary external writers. Same-user code and administrators remain trusted. See [ADR 0002](docs/adr/0002-configuration-and-authentication.md), [WP1](docs/wp1-configuration-credentials.md), [WP2](docs/wp2-authentication-sessions.md) and [consumer acceptance](docs/wp5-consumer-acceptance.md). CI uses synthetic fixtures; a real Amazon account, external provider and consumer host require separate acceptance. No release or deployment is implied.

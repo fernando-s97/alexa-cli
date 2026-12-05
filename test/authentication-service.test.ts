@@ -33,7 +33,9 @@ function fixture(initial: RegistrationRecord | undefined = old) {
   let failVerification = false;
   let readbackFailure: 'timeout' | 'invalid' | 'missing' | undefined;
   let failCleanup = false;
-  let registration = deferred<unknown>();
+  let initialReadFailure: 'timeout' | 'invalid' | undefined;
+  const firstCallback = deferred<unknown>();
+  let registration = firstCallback;
   const repository: ConfigurationRepository = {
     location: '/fixture/config.json',
     async read() { return current; },
@@ -51,13 +53,14 @@ function fixture(initial: RegistrationRecord | undefined = old) {
   const store: CredentialStore = {
     async read() {
       reads++;
-      if (writes > 0 && readbackFailure) {
-        if (readbackFailure === 'missing') return { state: 'missing' };
+      const failure = writes > 0 ? readbackFailure : initialReadFailure;
+      if (failure) {
+        if (failure === 'missing') return { state: 'missing' };
         const detail: CredentialDiagnostic = { schemaVersion: 1, id: 'fixture-read-id', component: 'credential_store',
-          operation: 'read', reason: readbackFailure === 'timeout' ? 'timeout' : 'invalid_json', elapsedMs: 15000,
+          operation: 'read', reason: failure === 'timeout' ? 'timeout' : 'invalid_json', elapsedMs: 15000,
           timeoutMs: 15000, maxBytes: 1048576, dispatch: 'possibly_dispatched' };
         throw new OperationError('SYNTHETIC-PRIVATE-PROVIDER-DETAIL',
-          readbackFailure === 'timeout' ? 'CREDENTIAL_STORE_UNAVAILABLE' : 'CREDENTIAL_INVALID', detail);
+          failure === 'timeout' ? 'CREDENTIAL_STORE_UNAVAILABLE' : 'CREDENTIAL_INVALID', detail);
       }
       return stored ? { state: 'present', registration: stored } : { state: 'missing' };
     },
@@ -91,11 +94,13 @@ function fixture(initial: RegistrationRecord | undefined = old) {
     setPause: (value: Promise<void>) => { pause = value; },
     setVerifyPause: (value: Promise<void>) => { verifyPause = value; },
     failVerify: () => { failVerification = true; },
+    setInitialReadFailure: (value: typeof initialReadFailure) => { initialReadFailure = value; },
     setReadbackFailure: (value: typeof readbackFailure) => { readbackFailure = value; },
     failCleanup: () => { failCleanup = true; },
     removeConfig: () => { current = undefined; },
     expireQuickly: () => { current = { configuration: { ...config, authentication: { timeoutSeconds: 0.01 } }, revision: 'r1' }; },
     callback: (value: unknown) => registration.resolve(value),
+    completeFirstCallback: (value: unknown) => firstCallback.resolve(value),
     resetBrowser: () => { registration = deferred<unknown>(); },
   };
 }
@@ -146,19 +151,68 @@ void test('uncertain write can become ready only after matching readback and ses
   assert.equal(g.counts().verifies, 1);
 });
 
-void test('a changed config or competing persisted registration rejects a stale login before write', async () => {
+void test('a changed config rejects a stale login before write', async () => {
   const f = fixture();
   const a = await f.service.start();
   await f.repository.replace('r1', config);
   f.callback(candidate);
   assert.equal((await terminal(f.service, a.id)).error, 'CONFIGURATION_CONFLICT');
   assert.equal(f.counts().writes, 0);
-  const g = fixture();
-  const b = await g.service.start();
-  g.setValue(other);
-  g.callback(candidate);
-  assert.equal((await terminal(g.service, b.id)).error, 'CONFIGURATION_CONFLICT');
-  assert.equal(g.counts().writes, 0);
+});
+
+void test('a verified explicit login replaces the registration written by another process', async () => {
+  const f = fixture();
+  const first = await f.service.start();
+  f.resetBrowser();
+  const secondProcess = new AuthenticationService(f.authority, f.browser, async () => {});
+  const second = await secondProcess.start();
+  f.callback(other);
+  assert.equal((await secondProcess.wait(second.id)).state, 'ready');
+  assert.deepEqual(f.value(), other);
+  // The first process's browser was already open before the second process committed.
+  f.completeFirstCallback(candidate);
+  assert.equal((await f.service.wait(first.id)).state, 'ready');
+  assert.deepEqual(f.value(), candidate);
+  assert.equal(f.counts().writes, 2);
+});
+
+void test('first login opens the browser for a missing registration, not for a read failure', async () => {
+  const f = fixture();
+  f.setValue(undefined);
+  const attempt = await f.service.start();
+  assert.equal(attempt.state, 'pending');
+  f.callback(candidate);
+  assert.equal((await f.service.wait(attempt.id)).state, 'ready');
+
+  for (const reason of ['timeout', 'invalid'] as const) {
+    const g = fixture();
+    g.setInitialReadFailure(reason);
+    const rejected = await g.service.start();
+    assert.equal(rejected.state, 'failed');
+    assert.equal(rejected.url, undefined);
+    assert.equal(rejected.error, reason === 'timeout' ? 'CREDENTIAL_STORE_UNAVAILABLE' : 'CREDENTIAL_INVALID');
+    assert.equal(rejected.diagnostic?.stage, 'baseline_read');
+    assert.equal(rejected.diagnostic?.cause?.reason, reason === 'timeout' ? 'timeout' : 'invalid_json');
+    assert.deepEqual(g.counts(), { reads: 1, writes: 0, verifies: 0, closes: 0 });
+    assert.doesNotMatch(JSON.stringify(rejected), /SYNTHETIC/);
+  }
+});
+
+void test('storage becoming unreadable while the browser is open blocks persistence', async () => {
+  for (const reason of ['timeout', 'invalid'] as const) {
+    const f = fixture();
+    const attempt = await f.service.start();
+    f.setInitialReadFailure(reason);
+    f.callback(candidate);
+    const result = await f.service.wait(attempt.id);
+    assert.equal(result.state, 'failed');
+    assert.equal(result.error, reason === 'timeout' ? 'CREDENTIAL_STORE_UNAVAILABLE' : 'CREDENTIAL_INVALID');
+    assert.equal(result.diagnostic?.stage, 'precommit_read');
+    assert.equal(result.diagnostic?.cause?.reason, reason === 'timeout' ? 'timeout' : 'invalid_json');
+    assert.equal(f.counts().writes, 0);
+    assert.equal(f.counts().closes, 1);
+    assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC/);
+  }
 });
 
 void test('cancellation and expiration prevent late callback writes and close the owned browser', async () => {

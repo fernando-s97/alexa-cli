@@ -46,7 +46,7 @@ sequenceDiagram
 
 Matching config revisions and semantic registrations coalesce initialization. Rotation retires old sessions without invalidating newer ones; already-started operations can finish under their acquired lease. No long-lived credential-store cache. No implicit login or replay of dispatched mutations. A local timeout cannot guarantee remote cancellation.
 
-Explicit login is process-local: start, pending browser callback, verify, persist, read back/reconcile, verify again, ready or terminal failure. The private loopback URL is not a remotely accessible service. CLI waits; MCP returns an attempt ID and supports status and cancellation. The config reservation checks revision and baseline credential before dispatch. Cancellation after dispatch reconciles rather than claiming rollback. Independent stores/paths and noncooperating external writers are outside this consistency guarantee. No daemon or durable login attempt.
+Explicit login is process-local: start, pending browser callback, verify, persist, read back/reconcile, verify again, ready or terminal failure. The private loopback URL is not a remotely accessible service. CLI waits; MCP returns an attempt ID and supports status and cancellation. The config reservation checks the revision before dispatch. The store must be readable, but a valid registration written by an earlier login does not block replacement. Cancellation after dispatch reconciles rather than claiming rollback. Independent stores/paths and noncooperating external writers are outside this consistency guarantee. No daemon or durable login attempt.
 
 ## Configuration and credential boundary
 
@@ -65,7 +65,7 @@ Canonical operation inputs and broad JSON output schemas avoid inventing undocum
 | Registration leak | No raw export or credential environment ingestion; bounded subprocess channels; no application secret files; redaction/suppressed diagnostics | Trusted provider and same-user code may access secrets |
 | Arbitrary executable | Explicit config:write capability, absolute native executable and literal args, restricted inherited env | Trusted operator must select trustworthy executables; no sandbox |
 | Config overwrite or path redirection | Conditional atomic publication, revision checks, native permissions and link checks | Noncooperating writers, same-user/admin access, unsupported filesystems |
-| Concurrent or stale login | Local ownership, revision reservation, baseline compare, readback, verify | Generic external store has no CAS; independent writers not coordinated |
+| Concurrent or stale login | Local ownership, revision reservation, authoritative read, replacement, readback and verification | Generic external store has no CAS; independent writers not coordinated |
 | Unexpected remote effects | Explicit authentication, validate/authorize before effects, no mutation replay | Remote requests may outlive local timeout; no rollback |
 | Destination abuse | Approved Amazon domains, both service endpoints checked, pinned transport validation | Upstream changes require review |
 | Tool privilege escalation | Known permission and exposure required; input cannot claim authority | Host approvals and OS isolation belong to consumer |
