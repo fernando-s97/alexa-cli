@@ -24,7 +24,6 @@ export function boundedJson(value: unknown): string {
 
 const messages: Record<ErrorCode, string> = {
   INVALID_INPUT: 'Invalid operation input', UNKNOWN_OPERATION: 'Unknown operation', FORBIDDEN: 'Operation is not permitted',
-  CREDENTIAL_COMMANDS_REQUIRED: 'Provision credential commands in the private configuration file',
   CREDENTIAL_MISSING: 'Credential registration is missing; login is required', CREDENTIAL_INVALID: 'Credential registration is invalid; check the configured credential reader',
   AUTH_EXPIRED: 'Authentication expired or invalid', CONFIGURATION_REQUIRED: 'Application setup is required',
   CONFIGURATION_CONFLICT: 'Configuration or credentials changed; read status before retrying',

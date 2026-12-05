@@ -30,12 +30,12 @@ function parse(argv: readonly string[]): Parsed {
     result = { operation, input, configurationInput, configPath: global.config,
       pretty: global.outputFormat === 'pretty' && !global.json };
   };
-  program.command('setup').description('Create editable nonsecret settings from stdin (no executable wiring)')
+  program.command('setup').description('Read complete nonsecret configuration JSON from stdin')
     .action(() => select('setup', {}, true));
   const config = program.command('config').description('Inspect and replace configuration');
   config.command('status').action(() => select('get_config_status'));
   config.command('validate').description('Validate JSON from stdin').action(() => select('validate_config', {}, true));
-  config.command('update').requiredOption('--expected-revision <revision>').description('Replace editable settings using JSON from stdin')
+  config.command('update').requiredOption('--expected-revision <revision>').description('Replace using JSON from stdin')
     .action((opts: { expectedRevision: string }) => select('configure', { expectedRevision: opts.expectedRevision }, true));
   program.command('login').description('Start explicit browser login, persist and verify credentials')
     .option('--device-name <name>', 'Label for the new Amazon registration (default: local machine name)')

@@ -189,7 +189,7 @@ void test('untrusted operations cannot resolve a configuration or credential sto
     try {
       for (const [name, input] of [
         ['getDevices', {}], ['deleteAllSmarthomeDevices', {}], ['login', {}],
-        ['setup', { configuration: { schemaVersion: 1, amazon: { region: 'amazon.com.br', language: 'pt-BR' }, authentication: {} } }],
+        ['setup', { configuration: fixtureConfiguration() }],
         ['sendTextMessage', { conversationId: 'fixture', text: 'fixture' }],
       ] as const) {
         const result = await executor.execute(name, input);

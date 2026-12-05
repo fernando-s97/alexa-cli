@@ -5,7 +5,7 @@ import { administrativeFailure, createAdministrativeExecutor, ADMIN_BY_NAME, OPE
 import { createExecutor, type OperationExecutor } from '../application/executor';
 import { createAlexaGateway } from '../infrastructure/alexa/gateway';
 import { FileConfigurationRepository } from '../infrastructure/configuration/file-repository';
-import { resolveConfigurationPath } from '../infrastructure/configuration/path';
+import { isFullyQualifiedPath, resolveConfigurationPath } from '../infrastructure/configuration/path';
 import { CommandCredentialStore } from '../infrastructure/credentials/command-store';
 import { AlexaBrowserLogin } from '../infrastructure/alexa/browser-login';
 import { openVerifiedSession, stopSession, verifyRegistration } from '../infrastructure/alexa/verified-session';
@@ -13,7 +13,6 @@ import type { Dependencies } from '../infrastructure/alexa/types';
 import { createLaunchPolicy, type AuthorizationPolicy, type Transport } from '../security/authorization';
 import { createObserver, noObserver, parseLogLevel, failureAttributes, type ObservationSink } from '../shared/observability';
 import { performance } from 'node:perf_hooks';
-import { OperationError } from '../shared/errors';
 import { isBoundedInput } from '../security/input-boundary';
 
 export interface RuntimeOptions {
@@ -54,10 +53,7 @@ export function createApplicationRuntime(deps: Pick<Dependencies, 'createAlexaRe
     replace: (revision, configuration) => observer.measure('config_replace', () => resolve().replace(revision, configuration)),
     withCurrent: (revision, action) => observer.measure('config_reservation', () => resolve().withCurrent(revision, action)),
   };
-  const store: StoreFactory = options.store ?? (config => {
-    if (!config.credentialStore) throw new OperationError('Provision credential commands in the private configuration file', 'CREDENTIAL_COMMANDS_REQUIRED');
-    return new CommandCredentialStore(config.credentialStore, environment);
-  });
+  const store: StoreFactory = options.store ?? (config => new CommandCredentialStore(config.credentialStore, environment));
   const authority = new RegistrationAuthority(repository, config => {
     const inner = store(config);
     return {
@@ -88,7 +84,7 @@ export function createApplicationRuntime(deps: Pick<Dependencies, 'createAlexaRe
       },
     };
   });
-  const configuration = new ConfigurationService(repository);
+  const configuration = new ConfigurationService(repository, isFullyQualifiedPath);
   const authentication = new AuthenticationService(authority, options.browser ?? new AlexaBrowserLogin(deps.alexaCookie),
     options.verify ?? ((config, registration, signal) => verifyRegistration(deps.createAlexaRemote, config, registration, signal)), observer);
   const sessions = createAuthoritativeSessionManager(authority,

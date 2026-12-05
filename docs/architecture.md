@@ -52,7 +52,7 @@ Explicit login is process-local: start, pending browser callback, verify, persis
 
 One nonsecret versioned document per selected absolute path. Setup cannot overwrite, update is conditional, status/validate never write or run credential commands. File publication uses a resource-local reservation, private same-directory temporary file and atomic rename. Unsafe POSIX ownership, permissions, ancestors/links and Windows DACLs are rejected. Process-death recovery fails closed; stop all writers before removing an orphan reservation. No automatic stale lock break, network filesystem guarantee or full power-loss durability claim.
 
-Only the operator can provision credential command paths, arguments, and inherited environment names by editing the private configuration file locally. The settings grant cannot change this wiring through CLI or MCP. The command uses an absolute native executable path and receives literal argv and bounded stdin/stdout/stderr. Reader exit zero plus whitespace means missing; valid JSON means present. Writer acknowledgement is insufficient: readback and upstream verification are required. Uncertain effects never trigger blind retry. Only permitted environment names are inherited. Locally provisioned executables are trusted and are not sandboxed. Backend tokens and provider authorization remain with the consumer.
+The native executable receives literal argv and bounded stdin/stdout/stderr. Reader exit zero plus whitespace means missing; valid JSON means present. Writer acknowledgement is insufficient: readback and upstream verification are required. Uncertain effects never trigger blind retry. Only permitted environment names are inherited. Executable configuration is a privileged capability, not a sandbox. Backend tokens and provider authorization remain with the consumer.
 
 ## Output and error contracts
 
@@ -63,7 +63,7 @@ Canonical operation inputs and broad JSON output schemas avoid inventing undocum
 | Threat | Control | Residual risk |
 | --- | --- | --- |
 | Registration leak | No raw export or credential environment ingestion; bounded subprocess channels; no application secret files; redaction/suppressed diagnostics | Trusted provider and same-user code may access secrets |
-| Arbitrary executable | Operator-only wiring in the private file; settings grant cannot edit it; absolute native executable, literal args, restricted inherited environment | Trusted operator must select trustworthy executables; no sandbox |
+| Arbitrary executable | Explicit config:write capability, absolute native executable and literal args, restricted inherited env | Trusted operator must select trustworthy executables; no sandbox |
 | Config overwrite or path redirection | Conditional atomic publication, revision checks, native permissions and link checks | Noncooperating writers, same-user/admin access, unsupported filesystems |
 | Concurrent or stale login | Local ownership, revision reservation, authoritative read, replacement, readback and verification | Generic external store has no CAS; independent writers not coordinated |
 | Unexpected remote effects | Explicit authentication, validate/authorize before effects, no mutation replay | Remote requests may outlive local timeout; no rollback |

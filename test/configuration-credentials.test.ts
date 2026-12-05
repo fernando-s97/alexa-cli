@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ConfigurationService, type CredentialCommand } from '../src/application/configuration/contract';
 import { FileConfigurationRepository } from '../src/infrastructure/configuration/file-repository';
-import { resolveConfigurationPath } from '../src/infrastructure/configuration/path';
+import { isFullyQualifiedPath, resolveConfigurationPath } from '../src/infrastructure/configuration/path';
 import { CommandCredentialStore } from '../src/infrastructure/credentials/command-store';
 import { OperationError } from '../src/shared/errors';
 
@@ -20,10 +20,6 @@ const config = (region = 'amazon.com.br') => ({
   authentication: {},
   credentialStore: { read: command('-e', ''), write: command('-e', '') },
 });
-function settings(region?: string) {
-  const { schemaVersion, amazon, authentication } = config(region);
-  return { schemaVersion, amazon, authentication };
-}
 const hasCode = (code: string) => (err: unknown) => err instanceof OperationError && err.code === code;
 
 async function inFixture(action: (dir: string) => Promise<void>) {
@@ -52,21 +48,22 @@ void test('configuration path selection is independent of cwd and explicit overr
 void test('configuration setup is explicit and validated, revision conflicts do not overwrite', async () => inFixture(async dir => {
   const location = path.join(dir, 'new', 'config.json');
   const repository = new FileConfigurationRepository(location);
-  const service = new ConfigurationService(repository);
+  const service = new ConfigurationService(repository, isFullyQualifiedPath);
   assert.deepEqual(await service.status(), { state: 'missing', location });
   await assert.rejects(lstat(path.dirname(location)), { code: 'ENOENT' });
-  assert.throws(() => service.validate({ ...settings(), schemaVersion: 2 }), hasCode('INVALID_CONFIG'));
-  assert.throws(() => service.validate({ ...settings(), extra: 'SYNTHETIC-ONLY' }), hasCode('INVALID_CONFIG'));
-  assert.throws(() => service.validate(settings('example.org')), hasCode('INVALID_CONFIG'));
-  assert.throws(() => service.validate(config()), hasCode('INVALID_CONFIG'));
-  const initial = await service.setup(settings());
+  assert.throws(() => service.validate({ ...config(), schemaVersion: 2 }), hasCode('INVALID_CONFIG'));
+  assert.throws(() => service.validate({ ...config(), extra: 'SYNTHETIC-ONLY' }), hasCode('INVALID_CONFIG'));
+  assert.throws(() => service.validate(config('example.org')), hasCode('INVALID_CONFIG'));
+  assert.throws(() => service.validate({ ...config(), credentialStore: {
+    read: { ...command(), command: 'relative' }, write: command(),
+  } }), hasCode('INVALID_CONFIG'));
+  const initial = await service.setup(config());
   assert.equal(initial.configuration.authentication.timeoutSeconds, 300);
   assert.equal((await service.status()).revision, initial.revision);
-  assert.equal((await service.status()).state, 'credential_commands_required');
-  await assert.rejects(service.setup(settings()), hasCode('CONFIGURATION_CONFLICT'));
-  const next = await service.update(initial.revision, settings('amazon.com'));
+  await assert.rejects(service.setup(config()), hasCode('CONFIGURATION_CONFLICT'));
+  const next = await service.update(initial.revision, config('amazon.com'));
   assert.notEqual(initial.revision, next.revision);
-  await assert.rejects(service.update(initial.revision, settings('amazon.de')), hasCode('CONFIGURATION_CONFLICT'));
+  await assert.rejects(service.update(initial.revision, config('amazon.de')), hasCode('CONFIGURATION_CONFLICT'));
   assert.equal((await repository.read())?.configuration.amazon.region, 'amazon.com');
   assert.deepEqual(await readdir(path.dirname(location)), ['config.json']);
   if (process.platform !== 'win32') assert.equal((await lstat(location)).mode & 0o077, 0);
@@ -74,35 +71,36 @@ void test('configuration setup is explicit and validated, revision conflicts do 
 
 void test('identical-value publications invalidate stale revisions and prevent ABA replacement', async () => inFixture(async dir => {
   const repository = new FileConfigurationRepository(path.join(dir, 'config.json'));
-  const service = new ConfigurationService(repository);
-  const first = await service.setup(settings());
-  const second = await service.update(first.revision, settings('amazon.com'));
-  const third = await service.update(second.revision, settings());
+  const service = new ConfigurationService(repository, isFullyQualifiedPath);
+  const first = await service.setup(config());
+  const second = await service.update(first.revision, config('amazon.com'));
+  const third = await service.update(second.revision, config());
   assert.notEqual(third.revision, first.revision);
-  const fourth = await service.update(third.revision, settings());
+  const fourth = await service.update(third.revision, config());
   assert.notEqual(fourth.revision, third.revision);
   assert.equal((await repository.read())?.revision, fourth.revision);
-  await assert.rejects(service.update(first.revision, settings('amazon.de')), hasCode('CONFIGURATION_CONFLICT'));
+  await assert.rejects(service.update(first.revision, config('amazon.de')), hasCode('CONFIGURATION_CONFLICT'));
 }));
 
-void test('invalid persisted config must be repaired locally without dropping credential wiring', async () => inFixture(async dir => {
+void test('invalid persisted config can be replaced with its safe opaque revision', async () => inFixture(async dir => {
   const location = path.join(dir, 'config.json');
   await writeFile(location, '{"unexpected":"SYNTHETIC-ONLY"}', { mode: 0o600 });
-  const service = new ConfigurationService(new FileConfigurationRepository(location));
+  const service = new ConfigurationService(new FileConfigurationRepository(location), isFullyQualifiedPath);
   const status = await service.status();
   assert.equal(status.state, 'invalid');
   assert.ok(status.revision);
   assert.doesNotMatch(JSON.stringify(status), /SYNTHETIC-ONLY|unexpected/);
-  await assert.rejects(service.update(status.revision, settings()), hasCode('INVALID_CONFIG'));
-  assert.equal(await readFile(location, 'utf8'), '{"unexpected":"SYNTHETIC-ONLY"}');
+  await assert.rejects(service.update('not-current', config()), hasCode('CONFIGURATION_CONFLICT'));
+  const next = await service.update(status.revision, config());
+  assert.equal((await service.status()).revision, next.revision);
 }));
 
 void test('configuration resource reservation rejects overlapping commits and stale revisions', async () => inFixture(async dir => {
   const location = path.join(dir, 'config.json');
   const one = new FileConfigurationRepository(location);
   const two = new FileConfigurationRepository(location);
-  const service = new ConfigurationService(one);
-  const initial = await service.setup(settings());
+  const service = new ConfigurationService(one, isFullyQualifiedPath);
+  const initial = await service.setup(config());
   let enter!: () => void;
   let leave!: () => void;
   const entered = new Promise<void>(r => { enter = r; });
@@ -110,10 +108,10 @@ void test('configuration resource reservation rejects overlapping commits and st
   const active = one.withCurrent(initial.revision, async () => { enter(); await release; });
   await entered;
   try {
-    await assert.rejects(two.replace(initial.revision, service.validate(settings('amazon.com'))), hasCode('CONFIGURATION_CONFLICT'));
+    await assert.rejects(two.replace(initial.revision, service.validate(config('amazon.com'))), hasCode('CONFIGURATION_CONFLICT'));
     assert.equal((await two.read())?.revision, initial.revision);
   } finally { leave(); await active; }
-  const next = await two.replace(initial.revision, service.validate(settings('amazon.com')));
+  const next = await two.replace(initial.revision, service.validate(config('amazon.com')));
   await assert.rejects(one.withCurrent(initial.revision, async () => assert.fail('stale write invoked')), hasCode('CONFIGURATION_CONFLICT'));
   await assert.rejects(one.withCurrent(next.revision, async () => { throw new Error('fixture failure'); }), /fixture failure/);
   assert.deepEqual(await readdir(dir), ['config.json']);
@@ -122,8 +120,8 @@ void test('configuration resource reservation rejects overlapping commits and st
 void test('two independent processes cannot silently overwrite the same configuration revision', async () => inFixture(async dir => {
   const location = path.join(dir, 'config.json');
   const repository = new FileConfigurationRepository(location);
-  const service = new ConfigurationService(repository);
-  const initial = await service.setup(settings());
+  const service = new ConfigurationService(repository, isFullyQualifiedPath);
+  const initial = await service.setup(config());
   const modulePath = path.join(__dirname, '../src/infrastructure/configuration/file-repository.js');
   const script = "const {FileConfigurationRepository}=require(process.argv[1]);const [p,rev,c]=process.argv.slice(2);new FileConfigurationRepository(p).replace(rev,JSON.parse(c)).then(()=>process.stdout.write('OK'),e=>process.stdout.write(e.code||'ERROR'));";
   const invoke = (region: string) => runChild(process.execPath, ['-e', script, modulePath, location, initial.revision, JSON.stringify(config(region))], { timeout: process.platform === 'win32' ? 60000 : 15000 });
@@ -137,13 +135,13 @@ void test('two independent processes cannot silently overwrite the same configur
 
 void test('orphan reservation fails closed and is recoverable only after operator cleanup', async () => inFixture(async dir => {
   const location = path.join(dir, 'config.json');
-  const service = new ConfigurationService(new FileConfigurationRepository(location));
-  const initial = await service.setup(settings());
+  const service = new ConfigurationService(new FileConfigurationRepository(location), isFullyQualifiedPath);
+  const initial = await service.setup(config());
   await mkdir(location + '.lock');
-  await assert.rejects(service.update(initial.revision, settings('amazon.com')), hasCode('CONFIGURATION_CONFLICT'));
+  await assert.rejects(service.update(initial.revision, config('amazon.com')), hasCode('CONFIGURATION_CONFLICT'));
   assert.equal((await service.status()).revision, initial.revision);
   await rmdir(location + '.lock');
-  await service.update(initial.revision, settings('amazon.com'));
+  await service.update(initial.revision, config('amazon.com'));
 }));
 
 void test('abrupt writer death before and after atomic publication preserves a complete snapshot', async () => {
@@ -151,8 +149,8 @@ void test('abrupt writer death before and after atomic publication preserves a c
     await inFixture(async dir => {
       const location = path.join(dir, 'config.json');
       const repository = new FileConfigurationRepository(location);
-      const service = new ConfigurationService(repository);
-      const initial = await service.setup(settings());
+      const service = new ConfigurationService(repository, isFullyQualifiedPath);
+      const initial = await service.setup(config());
       const modulePath = path.join(__dirname, '../src/infrastructure/configuration/file-repository.js');
       // Intercept only rename in the isolated child, after the real temp file was flushed.
       // Terminate the actual process without letting repository finally blocks execute.
@@ -183,11 +181,11 @@ void test('abrupt writer death before and after atomic publication preserves a c
       else assert.notEqual(current.revision, initial.revision);
       const leftovers = (await readdir(dir)).filter(name => name.endsWith('.tmp'));
       assert.equal(leftovers.length, phase === 'before' ? 1 : 0);
-      await assert.rejects(service.update(current.revision, settings('amazon.de')), hasCode('CONFIGURATION_CONFLICT'));
+      await assert.rejects(service.update(current.revision, config('amazon.de')), hasCode('CONFIGURATION_CONFLICT'));
       // Operator recovery after the child has exited; no automatic lock breaking.
       for (const name of leftovers) await rm(path.join(dir, name));
       await rmdir(location + '.lock');
-      const recovered = await service.update(current.revision, settings('amazon.de'));
+      const recovered = await service.update(current.revision, config('amazon.de'));
       assert.equal((await repository.read())?.revision, recovered.revision);
       assert.deepEqual(await readdir(dir), ['config.json']);
     });
@@ -197,8 +195,8 @@ void test('abrupt writer death before and after atomic publication preserves a c
 void test('unsafe config permissions and links fail closed on POSIX', { skip: process.platform === 'win32' }, async () => inFixture(async dir => {
   const location = path.join(dir, 'config.json');
   const target = path.join(dir, 'other.json');
-  const service = new ConfigurationService(new FileConfigurationRepository(location));
-  await service.setup(settings());
+  const service = new ConfigurationService(new FileConfigurationRepository(location), isFullyQualifiedPath);
+  await service.setup(config());
   await chmod(location, 0o644);
   await assert.rejects(service.status(), hasCode('CONFIGURATION_UNAVAILABLE'));
   await chmod(location, 0o600);
@@ -206,7 +204,7 @@ void test('unsafe config permissions and links fail closed on POSIX', { skip: pr
   await rm(location);
   await symlink(target, location);
   await assert.rejects(service.status(), hasCode('CONFIGURATION_UNAVAILABLE'));
-  await assert.rejects(service.setup(settings()), hasCode('CONFIGURATION_UNAVAILABLE'));
+  await assert.rejects(service.setup(config()), hasCode('CONFIGURATION_UNAVAILABLE'));
   assert.equal(await readFile(target, 'utf8'), '{}');
 }));
 
@@ -218,7 +216,7 @@ void test('POSIX rejects user-owned symlink ancestors even when the target is pr
   const inner = path.join(real, 'inner');
   await mkdir(inner, { mode: 0o700 });
   const location = path.join(inner, 'config.json');
-  await new ConfigurationService(new FileConfigurationRepository(location)).setup(settings());
+  await new ConfigurationService(new FileConfigurationRepository(location), isFullyQualifiedPath).setup(config());
   const alias = path.join(dir, 'alias');
   await symlink(real, alias);
   const repository = new FileConfigurationRepository(path.join(alias, 'inner', 'config.json'));
@@ -228,8 +226,8 @@ void test('POSIX rejects user-owned symlink ancestors even when the target is pr
 void test('Windows native ACLs reject unsafe grants and directory junctions', { skip: process.platform !== 'win32' }, async () => inFixture(async dir => {
   const location = path.join(dir, 'config.json');
   const repository = new FileConfigurationRepository(location);
-  const service = new ConfigurationService(repository);
-  const initial = await service.setup(settings());
+  const service = new ConfigurationService(repository, isFullyQualifiedPath);
+  const initial = await service.setup(config());
   assert.equal((await repository.read())?.revision, initial.revision);
   const root = process.env.SystemRoot;
   assert.ok(root);
@@ -239,7 +237,7 @@ void test('Windows native ACLs reject unsafe grants and directory junctions', { 
   await acl(location, '/grant', '*S-1-1-0:(R)');
   try {
     await assert.rejects(repository.read(), hasCode('CONFIGURATION_UNAVAILABLE'));
-    await assert.rejects(service.update(initial.revision, settings('amazon.com')), hasCode('CONFIGURATION_UNAVAILABLE'));
+    await assert.rejects(service.update(initial.revision, config('amazon.com')), hasCode('CONFIGURATION_UNAVAILABLE'));
   } finally { await acl(location, '/remove:g', '*S-1-1-0'); }
   const restoredFile = await repository.read();
   assert.ok(restoredFile);
@@ -248,7 +246,7 @@ void test('Windows native ACLs reject unsafe grants and directory junctions', { 
   await acl(dir, '/grant', '*S-1-1-0:(OI)(CI)(M)');
   try {
     await assert.rejects(repository.read(), hasCode('CONFIGURATION_UNAVAILABLE'));
-    await assert.rejects(service.update(restoredFile.revision, settings('amazon.com')), hasCode('CONFIGURATION_UNAVAILABLE'));
+    await assert.rejects(service.update(restoredFile.revision, config('amazon.com')), hasCode('CONFIGURATION_UNAVAILABLE'));
   } finally { await acl(dir, '/remove:g', '*S-1-1-0'); }
   const restoredDirectory = await repository.read();
   assert.ok(restoredDirectory);
@@ -259,7 +257,7 @@ void test('Windows native ACLs reject unsafe grants and directory junctions', { 
     const alias = new FileConfigurationRepository(path.join(junction, 'config.json'));
     await assert.rejects(alias.read(), hasCode('CONFIGURATION_UNAVAILABLE'));
   } finally { await rm(junction); }
-  const next = await service.update(restoredDirectory.revision, settings('amazon.com'));
+  const next = await service.update(restoredDirectory.revision, config('amazon.com'));
   assert.equal((await repository.read())?.revision, next.revision);
 }));
 
