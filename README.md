@@ -28,7 +28,7 @@ npm run build
 node bin/alexa-cli.js --help
 ```
 
-Below, `alexa-cli` means `node bin/alexa-cli.js` from this checkout, or an equivalent local launcher. Use absolute executable and entry-point paths when configuring a client.
+The build does not add an `alexa-cli` command to your PATH, so the examples in this README run `node bin/alexa-cli.js` from the checkout directory. Other documentation writes `alexa-cli` for the same command. Use absolute executable and entry-point paths when configuring a client.
 
 ### 2. Configure Alexa and credential storage
 
@@ -54,18 +54,18 @@ Use the platform default configuration path, or explicitly select the same absol
 
 POSIX example (input.json contains the complete nonsecret document):
 ```sh
-alexa-cli config validate < input.json
-ALEXA_PERMISSIONS=config:write alexa-cli setup < input.json
-alexa-cli config status
+node bin/alexa-cli.js config validate < input.json
+ALEXA_PERMISSIONS=config:write node bin/alexa-cli.js setup < input.json
+node bin/alexa-cli.js config status
 ```
 
 PowerShell example:
 ```powershell
-Get-Content -Raw input.json | alexa-cli config validate
+Get-Content -Raw input.json | node bin/alexa-cli.js config validate
 $env:ALEXA_PERMISSIONS = 'config:write'
-Get-Content -Raw input.json | alexa-cli setup
+Get-Content -Raw input.json | node bin/alexa-cli.js setup
 Remove-Item Env:ALEXA_PERMISSIONS
-alexa-cli config status
+node bin/alexa-cli.js config status
 ```
 
 ### 3. Sign in and list your devices
@@ -73,17 +73,17 @@ alexa-cli config status
 On macOS or Linux:
 
 ```sh
-ALEXA_PERMISSIONS=auth:login alexa-cli login
-ALEXA_PERMISSIONS=devices:read alexa-cli getDevices
+ALEXA_PERMISSIONS=auth:login node bin/alexa-cli.js login
+ALEXA_PERMISSIONS=devices:read node bin/alexa-cli.js getDevices
 ```
 
 In PowerShell:
 
 ```powershell
 $env:ALEXA_PERMISSIONS = 'auth:login'
-alexa-cli login
+node bin/alexa-cli.js login
 $env:ALEXA_PERMISSIONS = 'devices:read'
-alexa-cli getDevices
+node bin/alexa-cli.js getDevices
 Remove-Item Env:ALEXA_PERMISSIONS
 ```
 
@@ -91,7 +91,7 @@ Open the temporary URL printed to stderr in a private browser. Amazon may requir
 
 The first login needs no existing credential and no separate status check. Each configured store holds one registration. A successful explicit login replaces the previous registration rather than adding another account. CLI and MCP read the registration at operation boundaries, so MCP does not need a restart after login or rotation. No ordering of concurrent login attempts is guaranteed.
 
-If credentials are missing or expired, run `login` explicitly. If the store cannot be read, fix the configured reader rather than signing in again. `alexa-cli auth status` is available for diagnosis; it is not part of the normal login flow.
+If credentials are missing or expired, run `login` explicitly. If the store cannot be read, fix the configured reader rather than signing in again. If login reports `LOGIN_RESULT_INVALID`, the browser returned an unusable result and nothing was saved; start login again. `node bin/alexa-cli.js auth status` is available for diagnosis; it is not part of the normal login flow.
 
 **Optional:** use `login --device-name "Office Mac"` with the login grant, or pass `{"deviceName":"Office Mac"}` to MCP `login`. The name applies to new registrations only. It must be 1–64 characters with no control characters. Without a label, Alexa CLI uses the short hostname of the machine running the process or falls back to `alexa-cli`. To avoid sharing a hostname, pass a generic label. Amazon controls how the name appears in the account.
 
@@ -113,17 +113,17 @@ Configure the consumer with an absolute executable and entry point, for example:
 }
 ```
 
-On Windows use JSON-escaped absolute Windows paths. No secret belongs in this configuration. Discovery is stable before setup/authentication. Administrative tools remain discoverable: `setup`, `get_config_status`, `validate_config`, `configure`, `login`, `get_auth_status`, `cancel_login`. Invocation requires the applicable permission. Perform setup/update in a trusted configuration-only process, not in an untrusted agent host. MCP login returns an attempt ID and temporary URL; poll `get_auth_status` with `attemptId`, and cancel with `cancel_login` and the same ID. A normal Alexa operation fails safely before configuration and authentication are ready. Successful MCP calls return structured result; errors return JSON text with a code and recovery information.
+On Windows use JSON-escaped absolute Windows paths. No secret belongs in this configuration. Discovery is stable before setup/authentication. Administrative tools remain discoverable: `setup`, `get_config_status`, `validate_config`, `configure`, `login`, `get_auth_status`, `cancel_login`. Invocation requires the applicable permission. Perform setup/update in a trusted configuration-only process, not in an untrusted agent host. MCP login returns an attempt ID and temporary URL; poll `get_auth_status` with `attemptId`, and cancel with `cancel_login` and the same ID. A failed attempt reports its code, recovery and safe diagnostic in that status. A normal Alexa operation fails safely before configuration and authentication are ready. Successful MCP calls return structured result; errors return JSON text with a code and recovery information.
 
 ## Command reference
 
 | Task | Command |
 | --- | --- |
-| Sign in | `alexa-cli login` |
-| Inspect authentication state | `alexa-cli auth status` |
-| List devices | `alexa-cli getDevices` |
-| Make an Echo speak | `alexa-cli sendSequenceCommand --serialOrName Kitchen --command speak --value hello` |
-| Send a text command to Alexa | `alexa-cli sendSequenceCommand --serialOrName Kitchen --command textCommand --value hello` |
+| Sign in | `node bin/alexa-cli.js login` |
+| Inspect authentication state | `node bin/alexa-cli.js auth status` |
+| List devices | `node bin/alexa-cli.js getDevices` |
+| Make an Echo speak | `node bin/alexa-cli.js sendSequenceCommand --serialOrName Kitchen --command speak --value hello` |
+| Send a text command to Alexa | `node bin/alexa-cli.js sendSequenceCommand --serialOrName Kitchen --command textCommand --value hello` |
 
 Launch with the applicable [permission](#operator-controlled-permissions). See the full [command and permission reference](docs/commands.md) or command help. Use `str:20` when a value must remain a string instead of a number.
 

@@ -191,6 +191,7 @@ void test('first login opens the browser for a missing registration, not for a r
     assert.equal(rejected.state, 'failed');
     assert.equal(rejected.url, undefined);
     assert.equal(rejected.error, reason === 'timeout' ? 'CREDENTIAL_STORE_UNAVAILABLE' : 'CREDENTIAL_INVALID');
+    assert.deepEqual(rejected.recovery, { operation: 'get_auth_status', retrySafe: false });
     assert.equal(rejected.diagnostic?.stage, 'baseline_read');
     assert.equal(rejected.diagnostic?.cause?.reason, reason === 'timeout' ? 'timeout' : 'invalid_json');
     assert.deepEqual(g.counts(), { reads: 1, writes: 0, verifies: 0, closes: 0 });
@@ -207,10 +208,32 @@ void test('storage becoming unreadable while the browser is open blocks persiste
     const result = await f.service.wait(attempt.id);
     assert.equal(result.state, 'failed');
     assert.equal(result.error, reason === 'timeout' ? 'CREDENTIAL_STORE_UNAVAILABLE' : 'CREDENTIAL_INVALID');
+    assert.deepEqual(result.recovery, { operation: 'get_auth_status', retrySafe: false });
     assert.equal(result.diagnostic?.stage, 'precommit_read');
     assert.equal(result.diagnostic?.cause?.reason, reason === 'timeout' ? 'timeout' : 'invalid_json');
     assert.equal(f.counts().writes, 0);
     assert.equal(f.counts().closes, 1);
+    assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC/);
+  }
+});
+
+void test('an unusable browser result is a login result failure, not a stored record failure', async () => {
+  for (const received of [{ csrf: 'SYNTHETIC-PRIVATE-PARTIAL' }, 'SYNTHETIC-PRIVATE-TEXT', null, undefined]) {
+    const f = fixture();
+    f.setValue(undefined);
+    const attempt = await f.service.start();
+    f.callback(received);
+    const result = await f.service.wait(attempt.id);
+    assert.equal(result.state, 'failed');
+    assert.equal(result.error, 'LOGIN_RESULT_INVALID');
+    assert.deepEqual(result.recovery, { operation: 'login', retrySafe: true });
+    assert.equal(result.diagnostic?.attemptId, attempt.id);
+    assert.equal(result.diagnostic?.stage, 'candidate_verification');
+    assert.equal(result.diagnostic?.reason, 'candidate_invalid');
+    assert.equal(result.diagnostic?.cause, undefined);
+    // The healthy empty store was read once; nothing was verified, written or read back.
+    assert.deepEqual(f.counts(), { reads: 1, writes: 0, verifies: 0, closes: 1 });
+    assert.equal(f.value(), undefined);
     assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC/);
   }
 });

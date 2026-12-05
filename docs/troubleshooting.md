@@ -8,6 +8,7 @@ Start with node --version and alexa-cli --version. Use the exact .nvmrc referenc
 | CONFIGURATION_REQUIRED / INVALID_CONFIG | Verify the selected file and native permissions in a trusted terminal. Use config validate and operator-only setup/update. |
 | CREDENTIAL_MISSING / AUTH_EXPIRED | Confirm the trusted backend and perform explicit login if authorized. Never send registration to support. |
 | CREDENTIAL_INVALID | The stored record could not be used. Inspect the sanitized diagnostic without printing the registration. |
+| LOGIN_RESULT_INVALID | Browser login finished, but its result was not a usable registration (stage `candidate_verification`, reason `candidate_invalid`). Nothing was saved, and the stored record and configured reader are not the cause. Start login again; if it repeats, report the stage and reason without the result. |
 | CREDENTIAL_STORE_UNAVAILABLE | Authentication could not be checked. Inspect read-only auth status and the diagnostic stage and reason. Correct the configured reader rather than signing in again. |
 | WRITE_UNCERTAIN | Stop automatic retries. Inspect the stage, reason, cause, write disposition and IDs. Use read-only auth status and verify the external store independently. A matching verified readback can establish readiness; an acknowledgement alone cannot. |
 | TIMEOUT | Determine the stage and deadline. A timed-out mutation may have succeeded; do not repeat it unless its effect is known. |

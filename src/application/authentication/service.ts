@@ -7,6 +7,7 @@ import { validateStoredRegistration, type RegistrationRecord } from '../credenti
 import type { CredentialStore } from '../credentials/store';
 import { OperationError, type ErrorCode } from '../../shared/errors';
 import type { CredentialDiagnostic, LoginDiagnostic, LoginStage, LoginReason, WriteDisposition } from '../../shared/diagnostics';
+import { safeRecovery, type Recovery } from '../../security/output-boundary';
 
 export interface BrowserAttempt {
   readonly url: string;
@@ -29,6 +30,7 @@ export type LoginStatus = {
   expiresAt?: number;
   url?: string;
   error?: ErrorCode;
+  recovery?: Recovery;
   diagnostic?: LoginDiagnostic;
   cleanupDiagnostic?: LoginDiagnostic;
   writeDiagnostic?: CredentialDiagnostic;
@@ -111,11 +113,13 @@ export class RegistrationAuthority {
 }
 
 function status(attempt: Attempt): LoginStatus {
+  const recovery = attempt.error ? safeRecovery(attempt.error) : undefined;
   return {
     id: attempt.id, state: attempt.state,
     ...(attempt.expiresAt === undefined ? {} : { expiresAt: attempt.expiresAt }),
     ...(attempt.state === 'pending' && attempt.url ? { url: attempt.url } : {}),
     ...(attempt.error ? { error: attempt.error } : {}),
+    ...(recovery ? { recovery } : {}),
     ...(attempt.diagnostic ? { diagnostic: attempt.diagnostic } : {}),
     ...(attempt.cleanupDiagnostic ? { cleanupDiagnostic: attempt.cleanupDiagnostic } : {}),
     ...(attempt.writeDiagnostic ? { writeDiagnostic: attempt.writeDiagnostic } : {}),
@@ -237,8 +241,9 @@ export class AuthenticationService {
       attempt.state = 'verifying';
       this.moveStage(attempt, 'candidate_verification');
       let candidate: RegistrationRecord;
+      // The browser result is at fault, not the configured store; nothing has been written yet.
       try { candidate = validateStoredRegistration(JSON.stringify(received)); }
-      catch { throw failure('CREDENTIAL_INVALID', 'Browser returned invalid registration'); }
+      catch { throw failure('LOGIN_RESULT_INVALID', 'Browser returned invalid registration', loginDetail(attempt, 'candidate_invalid')); }
       await this.verify(current.configuration, candidate, attempt.controller.signal);
       cancellation(attempt);
       this.moveStage(attempt, 'precommit_read');

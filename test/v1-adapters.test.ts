@@ -10,6 +10,7 @@ import type { BrowserLogin } from '../src/application/authentication/service';
 import type { Configuration, ConfigurationRepository, ConfigurationSnapshot } from '../src/application/configuration/contract';
 import type { RegistrationRecord } from '../src/application/credentials/registration';
 import type { CredentialStore } from '../src/application/credentials/store';
+import type { CredentialDiagnostic, LoginDiagnostic } from '../src/shared/diagnostics';
 import { OperationError } from '../src/shared/errors';
 import { createHarness, installNetworkGuard, REFRESH_SENTINEL, registration, fixturePolicy } from './helpers';
 
@@ -56,6 +57,7 @@ function fixture() {
     counts: () => ({ reads, writes, configReads, configWrites, begins, closes }),
     deviceName: () => suppliedDeviceName,
     complete: () => callback(registration()),
+    completeWith: (value: unknown) => callback(value),
     seed: async () => { await repo.create(configuration); credential = registration(); },
     rotate: () => { credential = registration({ refreshToken: 'SYNTHETIC-ROTATED' }); },
   };
@@ -131,6 +133,105 @@ void test('MCP does not offer login recovery for unreadable or malformed stored 
       assert.equal(f.counts().writes, 0);
     } finally { await connection.close(); }
   }
+});
+
+type SafeError = { code: string; message: string; recovery?: unknown; diagnostic?: LoginDiagnostic };
+type AttemptStatus = { id: string; state: string; error?: string; recovery?: unknown; diagnostic?: LoginDiagnostic };
+const unusableStoredRecord: CredentialDiagnostic = { schemaVersion: 1, id: 'fixture-read-id', component: 'credential_store',
+  operation: 'read', reason: 'invalid_schema', elapsedMs: 1, timeoutMs: 15000, maxBytes: 1048576, dispatch: 'possibly_dispatched' };
+const unusableLoginResult = { csrf: 'SYNTHETIC-PRIVATE-LOGIN-RESULT' };
+/** Configured fixture whose reader returns either an empty store or a record it cannot use. */
+async function loginFixture(stored: 'missing' | 'invalid') {
+  const f = fixture();
+  await f.repo.create(configuration);
+  if (stored === 'missing') return f;
+  const store = f.options.store();
+  return { ...f, options: { ...f.options, store: (): CredentialStore => ({
+    write: value => store.write(value),
+    async read() { throw new OperationError('SYNTHETIC-PRIVATE-PROVIDER-DETAIL', 'CREDENTIAL_INVALID', unusableStoredRecord); },
+  }) } };
+}
+function cliError(stderr: string): SafeError {
+  const record = stderr.trim().split('\n').filter(line => line.startsWith('{"error":')).at(-1);
+  assert.ok(record, 'structured CLI error missing');
+  return (JSON.parse(record) as { error: SafeError }).error;
+}
+
+void test('CLI login names the failing component for an unusable stored record or browser result', async () => {
+  const stored = await loginFixture('invalid');
+  const storedRun = createHarness({ env: {} });
+  assert.equal(await run(['login'], storedRun.deps, stored.options), 1);
+  const storedError = cliError(storedRun.stderr.text());
+  assert.equal(storedError.code, 'CREDENTIAL_INVALID');
+  assert.match(storedError.message, /configured credential reader/);
+  assert.deepEqual(storedError.recovery, { operation: 'get_auth_status', retrySafe: false });
+  assert.equal(storedError.diagnostic?.stage, 'baseline_read');
+  assert.equal(storedError.diagnostic?.cause?.reason, 'invalid_schema');
+  assert.equal(stored.counts().begins, 0);
+
+  const result = await loginFixture('missing');
+  const resultRun = createHarness({ env: {} });
+  const login = run(['login'], resultRun.deps, result.options);
+  await until(() => result.counts().begins === 1);
+  result.completeWith(unusableLoginResult);
+  assert.equal(await login, 1);
+  const resultError = cliError(resultRun.stderr.text());
+  assert.equal(resultError.code, 'LOGIN_RESULT_INVALID');
+  assert.equal(resultError.message, 'Browser login returned an invalid registration; nothing was saved; start login again');
+  assert.deepEqual(resultError.recovery, { operation: 'login', retrySafe: true });
+  assert.equal(resultError.diagnostic?.stage, 'candidate_verification');
+  assert.equal(resultError.diagnostic?.reason, 'candidate_invalid');
+  assert.equal(resultError.diagnostic?.cause, undefined);
+  // One read of the healthy empty store; no write, readback or Amazon verification.
+  assert.equal(result.counts().reads, 1);
+  assert.equal(result.counts().writes, 0);
+  assert.equal(result.counts().closes, 1);
+  assert.deepEqual(resultRun.fake.calls, []);
+  assert.equal(storedRun.stdout.text() + resultRun.stdout.text(), '');
+  assert.doesNotMatch(storedRun.stderr.text() + resultRun.stderr.text(), /SYNTHETIC/);
+});
+
+void test('MCP login names the failing component for an unusable stored record or browser result', async () => {
+  const stored = await loginFixture('invalid');
+  const storedConnection = await connect(createHarness({ env: {} }), stored.options);
+  try {
+    const failed = await storedConnection.client.callTool({ name: 'login', arguments: {} });
+    assert.equal(failed.isError, true);
+    assert.equal(failed.structuredContent, undefined);
+    const error = jsonOf(failed).error as SafeError;
+    assert.equal(error.code, 'CREDENTIAL_INVALID');
+    assert.deepEqual(error.recovery, { operation: 'get_auth_status', retrySafe: false });
+    assert.equal(error.diagnostic?.stage, 'baseline_read');
+    assert.equal(error.diagnostic?.cause?.reason, 'invalid_schema');
+    const status = await storedConnection.client.callTool({ name: 'get_auth_status', arguments: {} });
+    assert.equal(jsonOf(status).credentials, 'invalid');
+    assert.equal(stored.counts().begins, 0);
+    assert.doesNotMatch(textOf(failed) + textOf(status), /SYNTHETIC/);
+  } finally { await storedConnection.close(); }
+
+  const result = await loginFixture('missing');
+  const harness = createHarness({ env: {} });
+  const connection = await connect(harness, result.options);
+  try {
+    const pending = jsonOf(await connection.client.callTool({ name: 'login', arguments: {} })) as AttemptStatus;
+    assert.equal(pending.state, 'pending');
+    result.completeWith(unusableLoginResult);
+    await until(() => result.counts().closes === 1);
+    const attempt = await connection.client.callTool({ name: 'get_auth_status', arguments: { attemptId: pending.id } });
+    const failed = jsonOf(attempt) as AttemptStatus;
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.error, 'LOGIN_RESULT_INVALID');
+    assert.deepEqual(failed.recovery, { operation: 'login', retrySafe: true });
+    assert.equal(failed.diagnostic?.stage, 'candidate_verification');
+    assert.equal(failed.diagnostic?.reason, 'candidate_invalid');
+    assert.equal(failed.diagnostic?.cause, undefined);
+    // The reader still reports a readable, empty store.
+    const status = await connection.client.callTool({ name: 'get_auth_status', arguments: {} });
+    assert.equal(jsonOf(status).credentials, 'missing');
+    assert.equal(result.counts().writes, 0);
+    assert.deepEqual(harness.fake.calls, []);
+    assert.doesNotMatch(textOf(attempt) + textOf(status), /SYNTHETIC/);
+  } finally { await connection.close(); }
 });
 
 void test('V1 MCP setup and explicit browser login unlock existing catalog without restart', async () => {

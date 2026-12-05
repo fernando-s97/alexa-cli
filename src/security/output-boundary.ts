@@ -29,9 +29,28 @@ const messages: Record<ErrorCode, string> = {
   CONFIGURATION_CONFLICT: 'Configuration or credentials changed; read status before retrying',
   CONFIGURATION_UNAVAILABLE: 'Configuration storage is unavailable or unsafe', CREDENTIAL_STORE_UNAVAILABLE: 'Could not check authentication; credential storage is unavailable',
   WRITE_UNCERTAIN: 'Credential write could not be verified', LOGIN_IN_PROGRESS: 'Login is already in progress', LOGIN_CANCELLED: 'Login was cancelled',
+  LOGIN_RESULT_INVALID: 'Browser login returned an invalid registration; nothing was saved; start login again',
   INVALID_CONFIG: 'Configuration is invalid or upstream destination is unsupported', TIMEOUT: 'Operation timed out; its remote outcome may be unknown',
   OUTPUT_INVALID: 'Result could not be encoded within safe JSON limits', UPSTREAM_ERROR: 'Alexa integration failed', INTERNAL_ERROR: 'Operation failed',
 };
+export type Recovery = Readonly<{ operation: string; retrySafe: boolean }>;
+// retrySafe is true only when the failed operation is known to have had no business effect.
+const recoveries: Partial<Record<ErrorCode, Recovery>> = {
+  CONFIGURATION_REQUIRED: { operation: 'setup', retrySafe: true },
+  INVALID_CONFIG: { operation: 'get_config_status', retrySafe: true },
+  CONFIGURATION_CONFLICT: { operation: 'get_config_status', retrySafe: false },
+  CREDENTIAL_MISSING: { operation: 'login', retrySafe: true },
+  CREDENTIAL_INVALID: { operation: 'get_auth_status', retrySafe: false },
+  AUTH_EXPIRED: { operation: 'login', retrySafe: false },
+  CREDENTIAL_STORE_UNAVAILABLE: { operation: 'get_auth_status', retrySafe: false },
+  WRITE_UNCERTAIN: { operation: 'get_auth_status', retrySafe: false },
+  LOGIN_IN_PROGRESS: { operation: 'get_auth_status', retrySafe: false },
+  LOGIN_RESULT_INVALID: { operation: 'login', retrySafe: true },
+};
+/** One recovery per code, shared by CLI and MCP error results and failed login attempt status. */
+export function safeRecovery(code: ErrorCode): Recovery | undefined {
+  return recoveries[code];
+}
 const exact = new Set([
   'Session verification timed out', 'Alexa operation timed out; its remote outcome may be unknown',
   'Amazon page must be a supported Amazon domain', 'Alexa returned an unsupported service endpoint',

@@ -22,7 +22,7 @@ export type CredentialDiagnostic = Readonly<{
 export type LoginStage = 'configuration' | 'baseline_read' | 'browser' | 'candidate_verification' |
   'precommit_read' | 'write' | 'post_write_readback' | 'comparison' | 'post_write_verification' | 'cleanup';
 
-export type LoginReason = 'operation_failed' | 'readback_unavailable' | 'readback_missing' |
+export type LoginReason = 'operation_failed' | 'candidate_invalid' | 'readback_unavailable' | 'readback_missing' |
   'readback_invalid' | 'readback_mismatch' | 'cleanup_failed';
 
 export type WriteDisposition = 'acknowledged' | 'uncertain' | 'not_dispatched' | 'unknown';

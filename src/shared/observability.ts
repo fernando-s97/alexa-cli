@@ -73,10 +73,10 @@ const reasons = new Set<string>([
   'invalid_path', 'cancelled', 'spawn_failed', 'timeout', 'nonzero_exit', 'terminated',
   'stdout_limit', 'stderr_limit', 'stdout_failure', 'stderr_failure', 'stdin_failure',
   'invalid_utf8', 'invalid_json', 'invalid_schema', 'input_limit', 'invalid_limits', 'unknown',
-  'operation_failed', 'readback_unavailable', 'readback_missing', 'readback_invalid', 'readback_mismatch', 'cleanup_failed',
+  'operation_failed', 'candidate_invalid', 'readback_unavailable', 'readback_missing', 'readback_invalid', 'readback_mismatch', 'cleanup_failed',
   'INVALID_INPUT', 'UNKNOWN_OPERATION', 'FORBIDDEN', 'CREDENTIAL_MISSING', 'CREDENTIAL_INVALID',
   'AUTH_EXPIRED', 'CONFIGURATION_REQUIRED', 'CONFIGURATION_CONFLICT', 'CONFIGURATION_UNAVAILABLE',
-  'CREDENTIAL_STORE_UNAVAILABLE', 'WRITE_UNCERTAIN', 'LOGIN_IN_PROGRESS', 'LOGIN_CANCELLED',
+  'CREDENTIAL_STORE_UNAVAILABLE', 'WRITE_UNCERTAIN', 'LOGIN_IN_PROGRESS', 'LOGIN_CANCELLED', 'LOGIN_RESULT_INVALID',
   'INVALID_CONFIG', 'TIMEOUT', 'OUTPUT_INVALID', 'UPSTREAM_ERROR', 'INTERNAL_ERROR',
 ]);
 export function failureAttributes(error: unknown): EventAttributes {
