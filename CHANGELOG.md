@@ -10,5 +10,6 @@
 - Explicit least-privilege launch grants and isolated operator configuration mode.
 - Owner-approved Apache-2.0 project license; third-party terms remain applicable.
 - Private reproducible package rehearsal, bundled audited runtime graph, offline installation and host metadata staging.
+- A session opens only when endpoint discovery returns a supported `alexaApiUrl`. A failed discovery now fails the operation (`UPSTREAM_ERROR`, "Alexa service endpoints are unavailable", or the transport's rate-limit error) and the next operation discovers again, instead of keeping a session whose new-style alarm operations fail until the process restarts.
 
 No public release or compatibility guarantee. Future versions use semantic versioning after the first public release; before V1, contract changes may intentionally break private development consumers. Document meaningful behavior/security changes and upgrade/recovery requirements here. No release automation is enabled by this document.

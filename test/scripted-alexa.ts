@@ -26,7 +26,7 @@ export function createScriptedAlexa(): AlexaSession {
       process.stderr.write('SPLIT-SECRET:' + REFRESH_SENTINEL.slice(0, 12));
       process.stderr.write(REFRESH_SENTINEL.slice(12) + '\n');
       console.warn('SETUP-WARN');
-      callback(null, { websiteApiUrl: 'https://alexa.amazon.com.br' });
+      callback(null, { websiteApiUrl: 'https://alexa.amazon.com.br', alexaApiUrl: 'https://api.amazonalexa.com' });
     },
     prepare(callback: () => void) {
       console.log('PREPARE-LOG');

@@ -35,6 +35,7 @@ const messages: Record<ErrorCode, string> = {
 const exact = new Set([
   'Session verification timed out', 'Alexa operation timed out; its remote outcome may be unknown',
   'Amazon page must be a supported Amazon domain', 'Alexa returned an unsupported service endpoint',
+  'Alexa service endpoints are unavailable',
   'Alexa request destination is not a supported Amazon host', 'Alexa service rate limit exceeded',
   'Configuration or credentials changed during session acquisition; retry the operation',
 ]);

@@ -80,6 +80,8 @@ export interface FakeHandle {
 export function createFake(): FakeHandle {
   const calls: RecordedCall[] = [];
   const handlers: FakeHandle['handlers'] = new Map();
+  // A session opens only with a discovered alexaApiUrl; tests replace this handler to vary discovery.
+  handlers.set('getEndpoints', (_args, callback) => callback?.(null, { alexaApiUrl: 'https://api.amazonalexa.com' }));
   const target: Record<string, unknown> = {
     _options: {},
     baseUrl: '',

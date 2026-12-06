@@ -28,6 +28,9 @@ function withCsrf(registration: RegistrationRecord): RegistrationRecord {
 /**
  * Open a library session from the fixed registration data.
  * init() is intentionally not called: it refreshes tokens older than 24 hours.
+ * Resolves only when endpoint discovery returns a supported alexaApiUrl, the sole route to
+ * the alerts API behind new-style alarms; otherwise rejects (keeping a classified transport
+ * error), so a session that cannot reach that API is never handed out and reused.
  */
 export async function openSession(
   createAlexaRemote: () => AlexaSession,
@@ -113,10 +116,14 @@ export async function openSession(
           finish(new OperationError('Alexa returned an unsupported service endpoint', 'INVALID_CONFIG'));
           return;
         }
-        if (serviceEndpoints) {
-          alexa.endpoints = serviceEndpoints;
-          if (typeof websiteApiUrl === 'string') alexa.baseUrl = new URL(websiteApiUrl).hostname;
+        if (!serviceEndpoints || alexaApiUrl === undefined) {
+          // alexa-remote2 would fail every alerts API call locally on this session.
+          finish(err instanceof OperationError ? err
+            : new OperationError('Alexa service endpoints are unavailable', 'UPSTREAM_ERROR'));
+          return;
         }
+        alexa.endpoints = serviceEndpoints;
+        if (typeof websiteApiUrl === 'string') alexa.baseUrl = new URL(websiteApiUrl).hostname;
         try {
           prepare.call(alexa, () => finish());
         } catch (prepareError) {
