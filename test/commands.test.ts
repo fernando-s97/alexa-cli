@@ -219,7 +219,7 @@ void test('exits 1 on other errors', async () => {
 void test('defaults to amazon.com.br and pt-BR', async () => {
   const harness = createHarness();
   harness.fake.handlers.set('getEndpoints', (_args, callback) => {
-    callback?.(null, { websiteApiUrl: 'https://alexa.amazon.com.br' });
+    callback?.(null, { websiteApiUrl: 'https://alexa.amazon.com.br', alexaApiUrl: 'https://api.amazonalexa.com' });
   });
   assert.equal(await run(['getCards'], harness.deps), EXIT_OK);
   assert.equal(harness.fake.session._options.amazonPage, 'amazon.com.br');
