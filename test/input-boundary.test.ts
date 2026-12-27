@@ -13,10 +13,21 @@ void test('shared input boundary rejects oversized, deep, cyclic and accessor va
   cyclic.self = cyclic;
   let called = false;
   const accessor = { get unsafe() { called = true; return 'unsafe'; } };
-  for (const value of [deep, cyclic, accessor, { body: 'x'.repeat(1024 * 1024 + 1) }, Array(21000).fill(0)]) {
+  for (const value of [deep, cyclic, accessor, { body: 'x'.repeat(1024 * 1024 + 1) }, Array(21000).fill(0),
+    { nested: { ['__proto__']: 'unexpected' } }, { number: Infinity }, [NaN]]) {
     assert.equal(isBoundedInput(value), false);
   }
   assert.equal(called, false);
+});
+
+void test('the input bound counts shared values once per occurrence and rejects back edges', () => {
+  const small = { text: 'shared' };
+  assert.equal(isBoundedInput({ first: small, second: [small] }), true);
+  const large = { text: 'x'.repeat(512 * 1024) };
+  assert.equal(isBoundedInput({ first: large, second: [large] }), false);
+  const cycle: unknown[] = [];
+  cycle.push({ parent: cycle });
+  assert.equal(isBoundedInput({ first: small, second: cycle }), false);
 });
 
 void test('oversized operation inputs are rejected before credential or provider effects on either transport', async () => {

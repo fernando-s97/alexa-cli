@@ -102,11 +102,47 @@ void test('V1 MCP discovery has no configuration or network effects and denies b
     assert.equal(malformed.isError, true);
     const malformedAdmin = await connection.client.callTool({ name: 'login', arguments: { unexpected: true } });
     assert.equal(malformedAdmin.isError, true);
+    for (const args of [{ ['__proto__']: 'unexpected' }, { deviceName: 3 }]) {
+      const error = await connection.client.callTool({ name: 'login', arguments: args });
+      assert.deepEqual(jsonOf(error), { error: { code: 'INVALID_INPUT', message: 'Invalid operation input' } });
+    }
     assert.equal(f.counts().configReads, 0);
     assert.equal(f.counts().begins, 0);
     assert.equal(f.counts().configWrites, 0);
     assert.deepEqual(harness.fake.calls, []);
   } finally { await connection.close(); }
+});
+
+void test('CLI and MCP reject compact input that would exceed the configuration file limit', async () => {
+  const f = fixture();
+  const tooLarge = structuredClone(configuration);
+  // Compact stdin fits, but the published form has indentation and a final newline.
+  const args = Array<string>(64).fill('"'.repeat(8192));
+  tooLarge.credentialStore.read.args = args;
+  const excess = Buffer.byteLength(JSON.stringify(tooLarge)) - 1024 * 1024;
+  args[0] = args[0].slice(Math.ceil(excess / 2) + 1);
+  const input = JSON.stringify(tooLarge);
+  assert.ok(Buffer.byteLength(input) < 1024 * 1024);
+  const { client, close } = await connect(createHarness(), f.options);
+  try {
+    for (const [name, argv] of [
+      ['validate_config', ['config', 'validate']],
+      ['setup', ['setup']],
+      ['configure', ['config', 'update', '--expected-revision', '1']],
+    ] as const) {
+      const cli = createHarness();
+      assert.equal(await run(argv, cli.deps, f.options, Readable.from([input])), 1);
+      const error = JSON.parse(cli.stderr.text());
+      assert.equal(error.error.code, 'INVALID_CONFIG');
+      const result = await client.callTool({ name, arguments: {
+        configuration: tooLarge, ...(name === 'configure' ? { expectedRevision: '1' } : {}),
+      } });
+      assert.equal(result.isError, true);
+      assert.equal(result.structuredContent, undefined);
+      assert.deepEqual(jsonOf(result), error);
+    }
+    assert.deepEqual(f.counts(), { reads: 0, writes: 0, configReads: 0, configWrites: 0, begins: 0, closes: 0 });
+  } finally { await close(); }
 });
 
 void test('MCP does not offer login recovery for unreadable or malformed stored credentials', async () => {

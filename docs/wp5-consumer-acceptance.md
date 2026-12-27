@@ -1,6 +1,8 @@
 # WP5 — Consumer acceptance protocol
 
-Status: **not executed**. Tracks #17. Run only after the implementation PRs are merged and the required CI gates pass. Synthetic CI verifies the application contracts; it does not certify a real provider, account or host.
+**Accepted by the owner on 2026-12-01.** The owner confirmed that the CLI and MCP both connected during real consumer testing. That sign-off closed WP5 in [issue #17](https://github.com/fernando-s97/alexa-cli/issues/17). The record omits the tested commit, host and provider versions, individual step results and read-only response. It does not establish that every step below ran or that later revisions have live acceptance.
+
+Use the following protocol for a new consumer run after the implementation and CI checks pass. Keep synthetic results separate from live evidence.
 
 ## Preconditions
 
@@ -13,8 +15,8 @@ Status: **not executed**. Tracks #17. Run only after the implementation PRs are 
 
 | Step | Action | Evidence required |
 |---|---|---|
-| 1 | Validate the nonsecret config from stdin and explicitly set up the selected path. | Safe status/revision; no credential write from validate/status. |
-| 2 | Launch MCP with the same path and list tools before login. Invoke a read-only Alexa operation with missing registration. | Stable discovery; recoverable error, no implicit proxy or network effect. |
+| 1 | Validate the nonsecret config from stdin and set up the selected path in a separate trusted process with `ALEXA_PERMISSIONS=config:write`. | Safe status/revision; no credential write from validate/status. |
+| 2 | Launch MCP with the same path and the required operational grants, such as `auth:login,auth:cancel,devices:read` for login, cancellation and `getDevices`. List tools before login. Invoke a read-only Alexa operation with missing registration. | Stable discovery; recoverable error, no implicit proxy or network effect. |
 | 3 | Start explicit login through CLI or MCP. Reach the returned private loopback address through the consumer environment and complete the real Amazon flow. | Temporary URL, state transitions and verified terminal result; no raw registration. |
 | 4 | Confirm persisted registration through the application status and invoke a read-only Alexa operation (e.g. getDevices). | Success with sanitized JSON; no restart required for MCP. |
 | 5 | Confirm the other adapter sees the same configuration and external credential state. | Equivalent read-only result under the same account. |

@@ -7,8 +7,8 @@ Authoritative design: [ADR 0002](adr/0002-configuration-and-authentication.md). 
 | WP1 | [PR #22](https://github.com/fernando-s97/alexa-cli/pull/22), [CI](https://github.com/fernando-s97/alexa-cli/actions/runs/46571275626): 238 passes, zero failures, four platform skips; schema/path, atomic revisions, crash recovery, native POSIX/Windows permissions, bounded subprocess contracts |
 | WP2 shared core | [PR #23](https://github.com/fernando-s97/alexa-cli/pull/23), [CI](https://github.com/fernando-s97/alexa-cli/actions/runs/46572344758): 283 passes, zero failures, four platform skips; explicit login, verify/write/readback, conflicts, cancellation/expiry, authoritative rotation and session reuse |
 | WP3 adapter cutover | [PR #24](https://github.com/fernando-s97/alexa-cli/pull/24): CLI and MCP real installed library fixtures, stable discovery, policy, strict result schema and text-only errors, executable CLI/stdIO MCP onboarding, legacy removal; [CI 46573034358](https://github.com/fernando-s97/alexa-cli/actions/runs/46573034358): 269 passes, zero failures, four platform-specific skips |
-| WP4 | Documentation and registry reference, security boundary review, full CI on all supported OSes; verify exact candidate revision |
-| WP5 | [Consumer protocol](wp5-consumer-acceptance.md); real backend, account/browser and host, read-only operation; synthetic tests do not satisfy this gate |
+| WP4 | [PR #25](https://github.com/fernando-s97/alexa-cli/pull/25) completed the V1 review and documentation. [CI on the candidate](https://github.com/fernando-s97/alexa-cli/actions/runs/46639833739) recorded 275 passes, zero failures and four platform skips across Linux, macOS and Windows. |
+| WP5 | The owner confirmed CLI and MCP connectivity on 2026-12-01 in [issue #17](https://github.com/fernando-s97/alexa-cli/issues/17). The [consumer protocol](wp5-consumer-acceptance.md) describes the limits of that evidence and how to repeat the test. |
 
 ## Reproduction
 
@@ -18,4 +18,4 @@ Tests must not access the real Amazon network or real credentials. Executable on
 
 ## Release boundary
 
-No automatic publish, version bump or deployment. WP5 needs the actual consumer environment, private browser access and compatible external credential commands; record sanitized evidence and sign-off separately. Do not claim full independent security audit, arbitrary executable isolation, remote cancellation, external-store linearizability or universal host compatibility.
+No automatic publish, version bump or deployment. Repeating WP5 requires the consumer environment, private browser access and compatible external credential commands. Record sanitized evidence and sign-off separately. Do not claim full independent security audit, arbitrary executable isolation, remote cancellation, external-store linearizability or universal host compatibility.

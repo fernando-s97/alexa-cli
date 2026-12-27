@@ -2,6 +2,7 @@ import { Command, CommanderError, Option } from 'commander';
 import { packageVersion } from '../../shared/version';
 import { COMMANDS } from '../../application/operations/catalog';
 import { administrativeFailure } from '../../application/administration/operations';
+import { MAX_CONFIGURATION_BYTES } from '../../application/configuration/contract';
 import { createApplicationRuntime, type RuntimeOptions } from '../../bootstrap/runtime';
 import { EXIT_AUTH, EXIT_ERROR, EXIT_OK, OperationError } from '../../shared/errors';
 import { coerce } from './coerce';
@@ -11,7 +12,6 @@ import { diagnosticSink } from '../stdio/observability';
 import type { Dependencies } from '../../infrastructure/alexa/types';
 import type { ExecutionResult } from '../../application/executor';
 
-const MAX_INPUT_BYTES = 1024 * 1024;
 type Parsed = { operation?: string; input: Record<string, unknown>; configurationInput?: boolean;
   configPath?: string; pretty?: boolean; help?: string; version?: string };
 
@@ -76,7 +76,7 @@ async function readConfiguration(input: AsyncIterable<string | Uint8Array>): Pro
     for await (const chunk of input) {
       const bytes = Buffer.from(chunk);
       length += bytes.length;
-      if (length > MAX_INPUT_BYTES) throw new Error('limit');
+      if (length > MAX_CONFIGURATION_BYTES) throw new Error('limit');
       chunks.push(bytes);
     }
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
