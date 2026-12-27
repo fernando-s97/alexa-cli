@@ -1,6 +1,6 @@
 # ADR 0002 — Configuration, external credentials and authentication across CLI and MCP
 
-**Status:** accepted system design (owner approval). Implementation tracking and exact CI evidence: [issue #17](https://github.com/fernando-s97/alexa-cli/issues/17). Consumer acceptance remains separate.  
+**Accepted and implemented.** The owner confirmed CLI and MCP connectivity on 2026-12-01. See [issue #17](https://github.com/fernando-s97/alexa-cli/issues/17) for the five completed work packages and [QA](../qa.md) for the scope of the evidence.
 **Related:** #17, #13, PR #18; extends [ADR 0001](0001-shared-local-execution.md).  
 **Evidence:** [seven-spike report](../spikes/0002-auth-config-system-design.md). Baseline #14 merged to main at `b0b077f537dacab2010b28fadb36e527a99e3e2a`.
 
@@ -156,7 +156,9 @@ No mandatory URL elicitation or tool list change; optional elicitation is versio
 | Security | capability enforcement and no sensitive output; trust boundaries and residual risks documented |
 | Consumer acceptance | owner agent installs/configures on its environment and tests selected backend, browser and read-only Alexa calls; separate from architecture gate |
 
-Implementation sequence after architecture acceptance: config + generic credential port; shared auth/session; CLI and MCP adapters; removal of obsolete paths, docs, QA and README acceptance. Open separate reviewable PRs with dependency order. The then-current Node 24.22.3 pin was superseded by the runtime decision in ADR 0001 and issue #26; no dependency change was required for the original architecture. #17 remains open until implementation acceptance; no automatic release. Exact SDK/Commander CI passed after experimental schema correction: [run 46534098396](https://github.com/fernando-s97/alexa-cli/actions/runs/46534098396), Linux 66/66, macOS 68/68, Windows 66/66 (200 test executions). Evidence is for the synthetic contract fixture and baseline regressions, not implementation of these proposed interfaces. That run validates the superseded workaround. The owner-approved text-only error mapping has a revised fixture; its CI passed in [run 46540782845](https://github.com/fernando-s97/alexa-cli/actions/runs/46540782845): Linux 66/66, macOS 68/68, Windows 66/66.
+The implementation landed in order through PRs #22–#25. The owner's WP5 sign-off closed the implementation roadmap without a release or deployment. The original Node 24.22.3 pin has since changed. Use the [repository runtime](../../.nvmrc) to reproduce current CI.
+
+The design fixtures passed 200 checks each across Linux, macOS and Windows. [Run 46534098396](https://github.com/fernando-s97/alexa-cli/actions/runs/46534098396) tested the superseded workaround. [Run 46540782845](https://github.com/fernando-s97/alexa-cli/actions/runs/46540782845) verified the approved text-only error mapping. See [consumer acceptance](../wp5-consumer-acceptance.md) for the separate live sign-off.
 
 
 ### Public-readiness authorization amendment (#26, 2026-12-02)
