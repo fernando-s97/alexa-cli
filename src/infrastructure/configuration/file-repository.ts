@@ -3,12 +3,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
-import { parseConfiguration, ConfigurationValidationError, type Configuration,
+import { MAX_CONFIGURATION_BYTES, parseConfiguration, prepareConfiguration, ConfigurationValidationError, type Configuration,
   type ConfigurationRepository, type ConfigurationSnapshot } from '../../application/configuration/contract';
 import { OperationError } from '../../shared/errors';
 import { isFullyQualifiedPath } from './path';
 
-const MAX_BYTES = 1024 * 1024;
 const code = (err: unknown) => err && typeof err === 'object' && 'code' in err ? err.code : undefined;
 const unavailable = () => new OperationError('Configuration storage is unavailable or unsafe', 'CONFIGURATION_UNAVAILABLE');
 const conflict = () => new OperationError('Configuration changed or is busy; read its current status before retrying', 'CONFIGURATION_CONFLICT');
@@ -186,15 +185,15 @@ export class FileConfigurationRepository implements ConfigurationRepository {
         const actual = await handle.stat();
         if (!actual.isFile() || actual.nlink !== 1 || !secure(actual) || entry.ino !== actual.ino || entry.dev !== actual.dev) throw unavailable();
         const revision = invalidRevision(actual);
-        if (actual.size > MAX_BYTES) throw new ConfigurationValidationError(['$'], revision);
-        const buffer = Buffer.alloc(MAX_BYTES + 1);
+        if (actual.size > MAX_CONFIGURATION_BYTES) throw new ConfigurationValidationError(['$'], revision);
+        const buffer = Buffer.alloc(MAX_CONFIGURATION_BYTES + 1);
         let used = 0;
         while (used < buffer.length) {
           const { bytesRead } = await handle.read(buffer, used, buffer.length - used, null);
           if (!bytesRead) break;
           used += bytesRead;
         }
-        if (used > MAX_BYTES) throw new ConfigurationValidationError(['$'], revision);
+        if (used > MAX_CONFIGURATION_BYTES) throw new ConfigurationValidationError(['$'], revision);
         const after = await handle.stat();
         if (invalidRevision(after) !== revision) throw conflict();
         let data: unknown;
@@ -213,15 +212,15 @@ export class FileConfigurationRepository implements ConfigurationRepository {
   }
 
   async create(configuration: Configuration): Promise<ConfigurationSnapshot> {
-    const validated = parseConfiguration(configuration, isFullyQualifiedPath);
+    const prepared = prepareConfiguration(configuration, isFullyQualifiedPath);
     return this.exclusive(async () => {
       if (await this.read()) throw conflict();
-      return this.publish(validated);
+      return this.publish(prepared);
     });
   }
 
   async replace(expectedRevision: string, configuration: Configuration): Promise<ConfigurationSnapshot> {
-    const validated = parseConfiguration(configuration, isFullyQualifiedPath);
+    const prepared = prepareConfiguration(configuration, isFullyQualifiedPath);
     return this.exclusive(async () => {
       let revision: string | undefined;
       try { revision = (await this.read())?.revision; }
@@ -231,7 +230,7 @@ export class FileConfigurationRepository implements ConfigurationRepository {
       }
       if (!revision) throw required();
       if (revision !== expectedRevision) throw conflict();
-      return this.publish(validated);
+      return this.publish(prepared);
     });
   }
 
@@ -281,9 +280,7 @@ export class FileConfigurationRepository implements ConfigurationRepository {
     }
   }
 
-  private async publish(configuration: Configuration): Promise<ConfigurationSnapshot> {
-    const value = JSON.stringify(configuration, null, 2) + '\n';
-    if (Buffer.byteLength(value) > MAX_BYTES) throw new ConfigurationValidationError(['$']);
+  private async publish({ configuration, json }: ReturnType<typeof prepareConfiguration>): Promise<ConfigurationSnapshot> {
     const temporary = this.location + '.' + randomUUID() + '.tmp';
     let created = false;
     try {
@@ -292,7 +289,7 @@ export class FileConfigurationRepository implements ConfigurationRepository {
       let written: Stats;
       try {
         if (process.platform === 'win32') await verifyWindowsAcl(temporary, 'file');
-        await handle.writeFile(value, 'utf8'); await handle.sync();
+        await handle.writeFile(json, 'utf8'); await handle.sync();
         written = await handle.stat();
       }
       finally { await handle.close(); }

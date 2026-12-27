@@ -22,6 +22,10 @@ On POSIX, reject unsafe ownership/modes and links, require user-owned config fil
 
 New tests in test/configuration-credentials.test.ts exercise path precedence, no implicit writes, validation, revision conflicts, invalid recovery, independent process writers, orphan reservation fail-closed recovery, POSIX mode/link rejection, synthetic credential stdin/stdout roundtrip, literal argv, environment filtering, malformed/missing/unavailable reads, bounds, and uncertain writes. Existing architectural guard now permits only nonsecret configuration repository file publication; all previous production regression tests remain except updated provisioning-neutral error text. [CI 46571275626](https://github.com/fernando-s97/alexa-cli/actions/runs/46571275626) passed Linux, macOS and Windows: 238 passes, zero failures, four platform-specific skips. Actual native DACL rejection, abrupt termination and orphan reservation, lexical POSIX link and ABA publication cases passed. No live Amazon, real secret store, host or VPS needed at this stage.
 
-## Follow-up
+## Configuration size and validation
 
-WP2 and WP3 are merged. WP4 reconciles the V1 documentation and regression coverage. Consumer acceptance remains WP5.
+The CLI limits configuration input to 1 MiB of UTF-8. Both adapters validate the size of the exact JSON that setup or replacement would publish, including default values, indentation, escaped characters and the final newline. A document larger than 1 MiB after formatting fails with `INVALID_CONFIG` before the application creates directories or reserves the file. A compact configuration provisioned directly on disk is subject to the same limit on its actual bytes. Validation does not check write access, the current revision or whether the configured commands work.
+
+## Acceptance
+
+[Issue #17](https://github.com/fernando-s97/alexa-cli/issues/17) records the merged implementation through WP4 and the owner's acceptance of CLI and MCP connectivity in WP5.

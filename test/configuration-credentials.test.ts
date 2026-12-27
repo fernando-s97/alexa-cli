@@ -69,6 +69,36 @@ void test('configuration setup is explicit and validated, revision conflicts do 
   if (process.platform !== 'win32') assert.equal((await lstat(location)).mode & 0o077, 0);
 }));
 
+void test('validation and publication enforce the same UTF-8 limit before touching the filesystem', async () => inFixture(async dir => {
+  const location = path.join(dir, 'new', 'config.json');
+  const repository = new FileConfigurationRepository(location);
+  const service = new ConfigurationService(repository, isFullyQualifiedPath);
+  const candidate = service.validate(config());
+  // Escaped quotes and multibyte characters make the serialized and in-memory sizes differ.
+  const args = [...Array<string>(63).fill('"'.repeat(8192)), ''];
+  candidate.credentialStore.read.args = args;
+  const limit = 1024 * 1024;
+  const remaining = limit - Buffer.byteLength(JSON.stringify(candidate, null, 2) + '\n');
+  args[63] = 'é'.repeat(Math.floor(remaining / 2)) + 'x'.repeat(remaining % 2);
+  const tooLarge = structuredClone(candidate);
+  tooLarge.credentialStore.read.args[63] += 'x';
+  assert.ok(Buffer.byteLength(JSON.stringify(tooLarge)) < limit);
+  assert.throws(() => service.validate(tooLarge), hasCode('INVALID_CONFIG'));
+  await assert.rejects(async () => service.setup(tooLarge), hasCode('INVALID_CONFIG'));
+  await assert.rejects(repository.create(tooLarge), hasCode('INVALID_CONFIG'));
+  await assert.rejects(lstat(path.dirname(location)), { code: 'ENOENT' });
+
+  const initial = await service.setup(candidate);
+  assert.equal((await lstat(location)).size, limit);
+  await assert.rejects(async () => service.update(initial.revision, tooLarge), hasCode('INVALID_CONFIG'));
+  assert.equal((await service.status()).revision, initial.revision);
+  assert.deepEqual(await readdir(path.dirname(location)), ['config.json']);
+
+  // A manually provisioned compact file is checked against its actual bytes on disk.
+  await writeFile(location, JSON.stringify(tooLarge));
+  assert.equal((await service.status()).state, 'ready');
+}));
+
 void test('identical-value publications invalidate stale revisions and prevent ABA replacement', async () => inFixture(async dir => {
   const repository = new FileConfigurationRepository(path.join(dir, 'config.json'));
   const service = new ConfigurationService(repository, isFullyQualifiedPath);

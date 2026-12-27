@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { isAmazonPage } from '../../shared/amazon-endpoints';
 import { OperationError } from '../../shared/errors';
 
+export const MAX_CONFIGURATION_BYTES = 1024 * 1024;
+
 const nonempty = z.string().min(1).max(4096).refine(s => !s.includes('\0'));
 const envName = z.string().max(128).regex(/^[A-Za-z_][A-Za-z0-9_]*$/)
   .refine(s => s.toUpperCase() !== 'ALEXA_REGISTRATION');
@@ -58,11 +60,19 @@ export function parseConfiguration(input: unknown, absolutePath: (value: string)
   return parsed.data;
 }
 
+/** Validate the representation we will publish, including defaults, escaping and the final newline. */
+export function prepareConfiguration(input: unknown, absolutePath: (value: string) => boolean) {
+  const configuration = parseConfiguration(input, absolutePath);
+  const json = JSON.stringify(configuration, null, 2) + '\n';
+  if (Buffer.byteLength(json) > MAX_CONFIGURATION_BYTES) throw new ConfigurationValidationError(['$']);
+  return { configuration, json };
+}
+
 export class ConfigurationService {
   constructor(private readonly repository: ConfigurationRepository,
               private readonly absolutePath: (value: string) => boolean) {}
 
-  validate(input: unknown): Configuration { return parseConfiguration(input, this.absolutePath); }
+  validate(input: unknown): Configuration { return prepareConfiguration(input, this.absolutePath).configuration; }
 
   async status(): Promise<{ state: 'missing' | 'ready' | 'invalid'; location: string; revision?: string; fields?: readonly string[] }> {
     try {
