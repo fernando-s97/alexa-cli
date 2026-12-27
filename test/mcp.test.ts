@@ -3,11 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import test from 'node:test';
+import { z } from 'zod';
 import { COMMANDS } from '../src/application/operations/catalog';
 import { OPERATIONS } from '../src/application/administration/operations';
 import type { AuthorizationPolicy } from '../src/security/authorization';
 import { createMcpServer } from '../src/adapters/mcp/server';
+import { createApplicationRuntime } from '../src/bootstrap/runtime';
 import type { Dependencies } from '../src/infrastructure/alexa/types';
 import { REFRESH_SENTINEL, ROOT, createHarness, installNetworkGuard, fixtureOptions, type FixtureRuntimeOptions } from './helpers';
 
@@ -20,6 +23,15 @@ void test('MCP tools match the CLI commands and reject invalid parameters', asyn
     const listed = await client.listTools();
     const names = listed.tools.map((tool) => tool.name).sort();
     assert.deepEqual(names, OPERATIONS.map((command) => command.name).sort());
+    const tools = new Map(listed.tools.map(tool => [tool.name, tool]));
+    for (const operation of OPERATIONS) {
+      const tool = tools.get(operation.name);
+      assert.deepEqual(tool?.inputSchema,
+        z.toJSONSchema(operation.input, { target: 'draft-7', io: 'input' }), operation.name);
+      assert.deepEqual(tool?.outputSchema,
+        z.toJSONSchema(z.object({ result: operation.output }), { target: 'draft-7', io: 'output' }), operation.name);
+      assert.deepEqual(tool?.execution, { taskSupport: 'forbidden' });
+    }
     assert.equal(names.includes('login'), true);
     const media = listed.tools.find((tool) => tool.name === 'getMedia');
     const schema = media?.inputSchema as {
@@ -41,11 +53,37 @@ void test('MCP tools match the CLI commands and reject invalid parameters', asyn
 
     const invalid = await client.callTool({ name: 'getMedia', arguments: {} });
     assert.equal(invalid.isError, true);
+    assert.deepEqual(JSON.parse(textOf(invalid)), { error: { code: 'INVALID_INPUT', message: 'Invalid operation input' } });
+    assert.equal(invalid.structuredContent, undefined);
+    await assert.rejects(client.callTool({ name: 'unknown-SYNTHETIC-FIELD' }), error =>
+      error instanceof McpError && error.code === ErrorCode.InvalidParams && !error.message.includes('SYNTHETIC-FIELD'));
     assert.equal(harness.fake.calls.some((call) => call.name === 'getMedia'), false);
     assert.equal(harness.fake.calls.some((call) => call.name === 'getEndpoints'), false);
   } finally {
     await close();
   }
+});
+
+void test('unexpected server errors do not forward exception messages or invalid output', async () => {
+  const harness = createHarness();
+  const runtime = createApplicationRuntime(harness.deps, { ...harness.runtimeOptions, transport: 'mcp' });
+  const server = createMcpServer(harness.deps, {}, {
+    ...runtime,
+    async execute(name) {
+      if (name === 'setup') throw new Error('SYNTHETIC_PRIVATE_EXCEPTION');
+      return { ok: true, json: 'SYNTHETIC_INVALID_JSON' };
+    },
+  });
+  const client = new Client({ name: 'internal-error-fixture', version: '1' });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  try {
+    await server.connect(b);
+    await client.connect(a);
+    for (const name of ['setup', 'get_config_status']) {
+      await assert.rejects(client.callTool({ name }), error =>
+        error instanceof McpError && error.code === ErrorCode.InternalError && !error.message.includes('SYNTHETIC'));
+    }
+  } finally { await client.close(); await server.close(); }
 });
 
 void test('the MCP server builds the session once and reuses it', async () => {

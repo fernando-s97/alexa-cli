@@ -102,6 +102,10 @@ void test('V1 MCP discovery has no configuration or network effects and denies b
     assert.equal(malformed.isError, true);
     const malformedAdmin = await connection.client.callTool({ name: 'login', arguments: { unexpected: true } });
     assert.equal(malformedAdmin.isError, true);
+    for (const args of [{ ['__proto__']: 'unexpected' }, { deviceName: 3 }]) {
+      const error = await connection.client.callTool({ name: 'login', arguments: args });
+      assert.deepEqual(jsonOf(error), { error: { code: 'INVALID_INPUT', message: 'Invalid operation input' } });
+    }
     assert.equal(f.counts().configReads, 0);
     assert.equal(f.counts().begins, 0);
     assert.equal(f.counts().configWrites, 0);

@@ -56,6 +56,8 @@ The native executable receives literal argv and bounded stdin/stdout/stderr. Rea
 
 ## Output and error contracts
 
+The MCP adapter derives discovery schemas from the operation registry. It uses the SDK request handlers for `tools/list` and `tools/call` to keep argument validation in the shared runtime. The SDK checks the protocol envelope. The runtime checks the original arguments before recursive parsing or side effects, including finite numbers, size and depth limits, and own `__proto__` keys that record parsers could discard. An invalid argument returns `INVALID_INPUT` without echoing caller-supplied names or values. A well-formed request with an invalid configuration document returns `INVALID_CONFIG` after authorization. Unknown tools and unsupported task requests are protocol errors.
+
 Canonical operation inputs and broad JSON output schemas avoid inventing undocumented method-specific upstream types. Administrative operations have classified schemas and permissions. CLI success is JSON stdout, errors are safe JSON stderr (0 success, 2 authentication, 1 other); help is stderr. MCP success includes required structured result plus JSON text; execution failure is isError:true with JSON TextContent only. Recovery metadata distinguishes known pre-dispatch effects from unknown outcomes. SDK-level protocol errors remain separate. Untrusted upstream console and stream diagnostics are suppressed; results use field/value redaction. Arbitrary unknown secrets cannot be recognized reliably.
 
 ## Threat model

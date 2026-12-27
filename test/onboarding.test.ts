@@ -131,6 +131,70 @@ void test('independent CLI and running MCP share authoritative configuration and
   } finally { await client.close(); fixture.cleanup(); }
 });
 
+void test('stdio MCP returns safe JSON for invalid arguments without touching configuration or credentials', async () => {
+  const fixture = provisionFixture(false, false);
+  const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
+  const transport = new StdioClientTransport({
+    command: process.execPath, args: ['-r', preload, entry, '--mcp', '--config', fixture.location],
+    cwd: ROOT, env: { ...env, ALEXA_PERMISSIONS: 'config:write', ALEXA_DIAGNOSTICS: 'debug' }, stderr: 'pipe',
+  });
+  const client = new Client({ name: 'invalid-arguments-fixture', version: '1' });
+  let diagnostics = '';
+  transport.stderr?.on('data', chunk => { diagnostics += String(chunk); });
+  try {
+    await client.connect(transport);
+    const unexpected = { SYNTHETIC_FIELD: 'SYNTHETIC_VALUE' };
+    const malformed = structuredClone(fixture.configuration);
+    Object.assign(malformed.credentialStore.read, unexpected);
+    for (const name of ['setup', 'validate_config', 'configure']) {
+      const revision = name === 'configure' ? { expectedRevision: '1' } : {};
+      for (const [args, expected] of [
+        [{ ...revision, configuration: fixture.configuration, ...unexpected }, 'INVALID_INPUT'],
+        [{ ...revision, configuration: fixture.configuration, ['__proto__']: 'SYNTHETIC_VALUE' }, 'INVALID_INPUT'],
+        [{ ...revision, configuration: { ...fixture.configuration, ['__proto__']: 'SYNTHETIC_VALUE' } }, 'INVALID_INPUT'],
+        [{ ...revision, configuration: 'SYNTHETIC_VALUE' }, 'INVALID_INPUT'],
+        [{ ...revision, configuration: malformed }, 'INVALID_CONFIG'],
+      ] as const) {
+        const failure = await client.callTool({ name, arguments: args });
+        assert.equal(failure.isError, true);
+        assert.equal(failure.structuredContent, undefined);
+        assert.doesNotMatch(JSON.stringify(failure), /SYNTHETIC_FIELD|SYNTHETIC_VALUE/);
+        assert.ok(Array.isArray(failure.content) && failure.content.length === 1);
+        assert.equal(failure.content[0].type, 'text');
+        assert.equal(JSON.parse(failure.content[0].text).error.code, expected);
+      }
+    }
+    assert.equal(fs.existsSync(fixture.location), false);
+    assert.equal(fs.existsSync(fixture.storage), false);
+    assert.doesNotMatch(diagnostics, /SYNTHETIC_FIELD|SYNTHETIC_VALUE/);
+    const valid = await client.callTool({ name: 'validate_config', arguments: { configuration: fixture.configuration } });
+    assert.deepEqual(valid.structuredContent, { result: { state: 'valid' } });
+  } finally { await client.close(); fixture.cleanup(); }
+});
+
+void test('stdio rejects a number outside the finite range before accessing a session', () => {
+  const fixture = provisionFixture();
+  try {
+    // Use the wire representation. Stringifying the parsed number would turn it into null.
+    const input = [
+      '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}',
+      '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+      '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sendCommand","arguments":{"serialOrName":"fixture","command":"sample","value":1e309}}}',
+    ].join('\n') + '\n';
+    const result = spawnSync(process.execPath, ['-r', preload, entry, '--mcp', '--config', fixture.location], {
+      cwd: ROOT, input, encoding: 'utf8', timeout: 30000,
+      env: { ...process.env, ALEXA_PERMISSIONS: 'devices:command', ALEXA_DIAGNOSTICS: 'debug' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const reply = result.stdout.trim().split('\n').map(line => JSON.parse(line)).find(message => message.id === 2);
+    assert.equal(reply.result.isError, true);
+    assert.equal(reply.result.structuredContent, undefined);
+    assert.equal(JSON.parse(reply.result.content[0].text).error.code, 'INVALID_INPUT');
+    assert.match(result.stderr, /"operation":"sendCommand"/);
+    assert.doesNotMatch(result.stderr, /"stage":"(?:config_read|credential_read|gateway)"/);
+  } finally { fixture.cleanup(); }
+});
+
 void test('CLI and MCP share complete configuration under the same isolated configuration grant', { timeout: 120000 }, async () => {
   const fixture = provisionFixture(false, false);
   const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
