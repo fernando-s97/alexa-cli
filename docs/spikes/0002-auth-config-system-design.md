@@ -1,6 +1,6 @@
 # Authentication and configuration — architecture spike report
 
-**Status:** architecture investigation completed; ADR 0002 accepted; production implementation and consumer acceptance pending. 2026-11-30. Tracks #17; extends #13 and ADR 0001, based on PR #14 head `c1e6594c2e6f93473fd49b719254e9b380bd3d4c`. The owner-approved scope and discussion are preserved in the [design checkpoint](https://chatgpt.com/space/page_2b5b43846ecc8191bdce18d4fdccdf17). Accepted ADR 0002 governs the V1 design and supersedes conflicting experimental proposals in this historical report. No production changes.
+**Historical scope (2026-11-30).** The investigation led to ADR 0002. The [V1 implementation and consumer acceptance](../qa.md) followed this study. Tracks #17; extends #13 and ADR 0001, based on PR #14 head `c1e6594c2e6f93473fd49b719254e9b380bd3d4c`. The owner-approved scope and discussion are preserved in the [design checkpoint](https://chatgpt.com/space/page_2b5b43846ecc8191bdce18d4fdccdf17). Accepted ADR 0002 governs the V1 design and supersedes conflicting experimental proposals in this historical report. No production changes.
 
 ## Requirements and boundaries
 

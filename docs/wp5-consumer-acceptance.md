@@ -1,6 +1,12 @@
 # WP5 — Consumer acceptance protocol
 
-**Accepted by the owner on 2026-12-01.** The owner confirmed that the CLI and MCP both connected during real consumer testing. That sign-off closed WP5 in [issue #17](https://github.com/fernando-s97/alexa-cli/issues/17). The record omits the tested commit, host and provider versions, individual step results and read-only response. It does not establish that every step below ran or that later revisions have live acceptance.
+## Owner sign-offs
+
+**2026-12-27 · OpenBot follow-up.** The owner approved the repeat WP5 acceptance for both the CLI and MCP after [PR #73](https://github.com/fernando-s97/alexa-cli/pull/73). The requested baseline was [`500649d`](https://github.com/fernando-s97/alexa-cli/commit/500649d259dd53bf430236b707d844189877e42a) on `main`. The sign-off did not include a run report confirming the exact checkout, environment versions or individual step results. The [automated checks for that baseline](https://github.com/fernando-s97/alexa-cli/actions/runs/52179417698) used synthetic accounts.
+
+**2026-12-01 · Initial acceptance.** The owner confirmed that the CLI and MCP both connected during real consumer testing. That sign-off closed WP5 in [issue #17](https://github.com/fernando-s97/alexa-cli/issues/17). The record omits the tested commit, host and provider versions, individual step results and read-only response. It does not establish that every step below ran or that later revisions have live acceptance.
+
+## Repeating WP5
 
 Use the following protocol for a new consumer run after the implementation and CI checks pass. Keep synthetic results separate from live evidence.
 
