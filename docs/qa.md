@@ -8,7 +8,7 @@ Authoritative design: [ADR 0002](adr/0002-configuration-and-authentication.md). 
 | WP2 shared core | [PR #23](https://github.com/fernando-s97/alexa-cli/pull/23), [CI](https://github.com/fernando-s97/alexa-cli/actions/runs/46572344758): 283 passes, zero failures, four platform skips; explicit login, verify/write/readback, conflicts, cancellation/expiry, authoritative rotation and session reuse |
 | WP3 adapter cutover | [PR #24](https://github.com/fernando-s97/alexa-cli/pull/24): CLI and MCP real installed library fixtures, stable discovery, policy, strict result schema and text-only errors, executable CLI/stdIO MCP onboarding, legacy removal; [CI 46573034358](https://github.com/fernando-s97/alexa-cli/actions/runs/46573034358): 269 passes, zero failures, four platform-specific skips |
 | WP4 | [PR #25](https://github.com/fernando-s97/alexa-cli/pull/25) completed the V1 review and documentation. [CI on the candidate](https://github.com/fernando-s97/alexa-cli/actions/runs/46639833739) recorded 275 passes, zero failures and four platform skips across Linux, macOS and Windows. |
-| WP5 | The owner confirmed CLI and MCP connectivity on 2026-12-01 in [issue #17](https://github.com/fernando-s97/alexa-cli/issues/17). The [consumer protocol](wp5-consumer-acceptance.md) describes the limits of that evidence and how to repeat the test. |
+| WP5 | The owner confirmed CLI and MCP connectivity in [issue #17](https://github.com/fernando-s97/alexa-cli/issues/17) and approved the OpenBot follow-up after [PR #73](https://github.com/fernando-s97/alexa-cli/pull/73). See the [sign-offs and evidence limits](wp5-consumer-acceptance.md#owner-sign-offs). |
 
 ## Reproduction
 
