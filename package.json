@@ -21,7 +21,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "alexa-cookie2": "5.0.6",
+    "alexa-cookie2": "5.0.7",
     "alexa-remote2": "8.1.1",
     "commander": "15.1.0",
     "https": "1.0.0",
